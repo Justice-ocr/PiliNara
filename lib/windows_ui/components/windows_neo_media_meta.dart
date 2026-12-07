@@ -25,6 +25,8 @@ class WindowsNeoMediaBadge extends StatelessWidget {
       WindowsNeoThemeFamily.corporate => tokens.chromeSurface,
       WindowsNeoThemeFamily.custom =>
         tokens.isDarkSurface ? tokens.surfaceRaised : const Color(0xFF1F242A),
+      WindowsNeoThemeFamily.shu =>
+        tokens.isDarkSurface ? const Color(0xFF141D2B) : const Color(0xFF1C2D2B),
     };
     return DecoratedBox(
       decoration: BoxDecoration(

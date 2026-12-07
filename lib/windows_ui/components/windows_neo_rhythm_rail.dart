@@ -307,6 +307,7 @@ class _WindowsNeoHeaderWavePainter extends CustomPainter {
     final center = size.height / 2;
     switch (family) {
       case WindowsNeoThemeFamily.miku:
+      case WindowsNeoThemeFamily.shu:
         _paintPolyline(
           canvas,
           primaryPaint,

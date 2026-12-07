@@ -888,6 +888,105 @@ class _WindowsNeoSidebarArtworkLayer extends StatelessWidget {
         ],
       );
     }
+    if (artwork == WindowsNeoSidebarArtwork.shuTerrace) {
+      final brightness = Theme.of(context).brightness;
+      final dark = brightness == Brightness.dark;
+      final shuAsset = tokens.family.backdropAssetFor(brightness)!;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            shuAsset,
+            fit: BoxFit.cover,
+            alignment: dark ? const Alignment(-0.18, -0.1) : const Alignment(-0.12, -0.2),
+            filterQuality: FilterQuality.medium,
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: dark ? 0.14 : 0.24),
+                  Colors.transparent,
+                  const Color(0xFF0E1622).withValues(alpha: dark ? 0.72 : 0.48),
+                ],
+                stops: const [0.0, 0.46, 1.0],
+              ),
+            ),
+          ),
+          // Song-dynasty celadon-gold vermilion seal stamp
+          Positioned(
+            left: 10,
+            top: 10,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFF102026).withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(
+                  color: tokens.secondaryAccent.withValues(alpha: 0.85),
+                  width: 1,
+                ),
+              ),
+              child: Text(
+                tokens.shellMark,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: tokens.secondaryAccent,
+                  fontWeight: FontWeight.w900,
+                  height: 1,
+                  fontFamilyFallback: tokens.displayFontFallback,
+                ),
+              ),
+            ),
+          ),
+          // Liquid-Glass bottom pill caption
+          Positioned(
+            left: 10,
+            right: 10,
+            bottom: 9,
+            child: Row(
+              children: [
+                Container(
+                  width: 3,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(2),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [tokens.accent, tokens.secondaryAccent],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '${tokens.shellWordmark} · ${tokens.shellSubmark}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.94),
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.4,
+                      fontFamilyFallback: tokens.displayFontFallback,
+                    ),
+                  ),
+                ),
+                Text(
+                  dark ? '暮色' : '晨曦',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: tokens.secondaryAccent.withValues(alpha: 0.92),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     if (tokens.family == WindowsNeoThemeFamily.custom) {
       final path = WindowsNeoThemeController.customWallpaper.value;
       final file = path.isNotEmpty ? File(path) : null;

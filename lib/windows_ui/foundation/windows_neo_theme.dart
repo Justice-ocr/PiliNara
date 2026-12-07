@@ -15,6 +15,7 @@ enum WindowsNeoThemeFamily {
   popucom,
   corporate,
   custom,
+  shu,
   ;
 
   static WindowsNeoThemeFamily fromStorageValue(int value) =>
@@ -50,6 +51,7 @@ enum WindowsNeoBackdropPattern {
   orbitalArchive,
   playfulBlocks,
   studioGrid,
+  terraceContours,
 }
 
 enum WindowsNeoSidebarArtwork {
@@ -59,6 +61,7 @@ enum WindowsNeoSidebarArtwork {
   archivePanel,
   playfulPanel,
   studioPanel,
+  shuTerrace,
 }
 
 /// Generated artwork is deliberately shared by the sidebar and the workspace
@@ -76,8 +79,17 @@ extension WindowsNeoThemeFamilyArtwork on WindowsNeoThemeFamily {
           'assets/images/windows_neo_popucom_sidebar.png',
         WindowsNeoThemeFamily.corporate =>
           'assets/images/windows_neo_corporate_sidebar.png',
+        WindowsNeoThemeFamily.shu =>
+          'assets/images/windows_neo_shu_dawn.jpg',
         WindowsNeoThemeFamily.miku => null,
         WindowsNeoThemeFamily.custom => null,
+      };
+
+  String? backdropAssetFor(Brightness brightness) => switch (this) {
+        WindowsNeoThemeFamily.shu => brightness == Brightness.dark
+            ? 'assets/images/windows_neo_shu_dusk.jpg'
+            : 'assets/images/windows_neo_shu_dawn.jpg',
+        _ => backdropAsset,
       };
 }
 
@@ -252,6 +264,23 @@ abstract final class WindowsNeoThemeRegistry {
     tokenBuilder: _buildCustomTokens,
   );
 
+  static const shu = WindowsNeoThemeDefinition(
+    family: WindowsNeoThemeFamily.shu,
+    label: 'Shu · 黍',
+    description: '青禾玉璃 · 怀黍离',
+    identity: WindowsNeoThemeIdentity(
+      shellMark: '黍',
+      shellWordmark: 'SHU',
+      shellSubmark: '怀黍离',
+      backdropPattern: WindowsNeoBackdropPattern.terraceContours,
+      sidebarArtwork: WindowsNeoSidebarArtwork.shuTerrace,
+      usesSquaredGeometry: false,
+      showRhythmTicks: true,
+    ),
+    defaultDepth: WindowsNeoThemeDepth.maximal,
+    tokenBuilder: _buildShuTokens,
+  );
+
   static const values = <WindowsNeoThemeDefinition>[
     miku,
     endfield,
@@ -260,6 +289,7 @@ abstract final class WindowsNeoThemeRegistry {
     popucom,
     corporate,
     custom,
+    shu,
   ];
 
   static WindowsNeoThemeDefinition resolve(WindowsNeoThemeFamily family) =>
@@ -616,6 +646,54 @@ abstract final class WindowsNeoThemeRegistry {
       motionPage: const Duration(milliseconds: 240),
     );
   }
+
+  /// Arknights Shu (黍 · 怀黍离) signature Song-dynasty mineral & Liquid-Glass
+  /// palette: celadon jade, golden rice harvest, lapis-blue hair accent, and
+  /// rice-paper dawn / inkstone dusk surfaces.
+  static WindowsNeoTokens _buildShuTokens(
+    ThemeData theme,
+    WindowsNeoThemeDefinition definition,
+    WindowsNeoThemeDepth depth,
+  ) {
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? const Color(0xFF4AD4B8) : const Color(0xFF2FA68E);
+    final surface = isDark ? const Color(0xFF182130) : const Color(0xFFFAF8F1);
+    return WindowsNeoTokens(
+      definition: definition,
+      depth: depth,
+      background: isDark ? const Color(0xFF0E131D) : const Color(0xFFF3F1E7),
+      sidebar: isDark ? const Color(0xFF141B29) : const Color(0xFFE3ECE6),
+      surface: surface,
+      surfaceRaised: isDark ? const Color(0xFF202B3D) : const Color(0xFFFFFFFF),
+      border: isDark ? const Color(0xFF394B63) : const Color(0xFFBDD2C7),
+      muted: isDark ? const Color(0xFF9FB0C4) : const Color(0xFF5B6D67),
+      hover: isDark ? const Color(0xFF26364A) : const Color(0xFFE2EFEA),
+      accent: accent,
+      accentInk: isDark ? const Color(0xFF5EE3C8) : const Color(0xFF147362),
+      accentBorder: isDark ? const Color(0xFF4AD4B8) : const Color(0xFF259680),
+      accentSurface: Color.alphaBlend(
+        accent.withValues(alpha: isDark ? 0.22 : 0.13),
+        surface,
+      ),
+      accentSoft: Color.alphaBlend(
+        accent.withValues(alpha: isDark ? 0.14 : 0.08),
+        surface,
+      ),
+      ink: isDark ? const Color(0xFFEEF3F1) : const Color(0xFF1E2B2A),
+      secondaryAccent:
+          isDark ? const Color(0xFFECC24A) : const Color(0xFFD6A62E),
+      tertiaryAccent:
+          isDark ? const Color(0xFF4C7BF4) : const Color(0xFF2B56C5),
+      bannerAccentEnd:
+          isDark ? const Color(0xFFECC24A) : const Color(0xFFE3BA47),
+      radiusSm: 8,
+      radiusMd: 12,
+      radiusLg: 16,
+      motionFast: const Duration(milliseconds: 150),
+      motionStandard: const Duration(milliseconds: 220),
+      motionPage: const Duration(milliseconds: 260),
+    );
+  }
 }
 
 /// Keeps the Windows theme live while leaving the global light/dark preference
@@ -892,6 +970,13 @@ class WindowsNeoTokens extends ThemeExtension<WindowsNeoTokens> {
             'IBM Plex Sans',
             'Microsoft YaHei UI',
           ],
+        WindowsNeoThemeFamily.shu => const [
+            'Segoe UI Variable Display',
+            'Noto Serif SC',
+            'Source Han Serif SC',
+            'STSong',
+            'Microsoft YaHei UI',
+          ],
         WindowsNeoThemeFamily.miku || WindowsNeoThemeFamily.custom => const [
             'Segoe UI Variable Display',
             'Noto Sans SC',
@@ -1076,6 +1161,14 @@ class WindowsNeoTokens extends ThemeExtension<WindowsNeoTokens> {
           Color.alphaBlend(accent.withValues(alpha: 0.14), navigationSurface),
           navigationSurface,
         ],
+      WindowsNeoThemeFamily.shu => [
+          Color.alphaBlend(accent.withValues(alpha: 0.36), navigationSurface),
+          Color.alphaBlend(
+            secondaryAccent.withValues(alpha: 0.22),
+            navigationSurface,
+          ),
+          navigationSurface,
+        ],
     };
     return LinearGradient(
       begin: Alignment.centerLeft,
@@ -1115,6 +1208,10 @@ class WindowsNeoTokens extends ThemeExtension<WindowsNeoTokens> {
           fontWeight: FontWeight.w800,
           letterSpacing: .55,
         ),
+      WindowsNeoThemeFamily.shu => base.copyWith(
+          fontWeight: FontWeight.w700,
+          letterSpacing: .30,
+        ),
       WindowsNeoThemeFamily.miku || WindowsNeoThemeFamily.custom => base,
     };
   }
@@ -1152,6 +1249,7 @@ class WindowsNeoTokens extends ThemeExtension<WindowsNeoTokens> {
           fontWeight: FontWeight.w700,
           letterSpacing: .18,
         ),
+      WindowsNeoThemeFamily.shu => base.copyWith(fontWeight: FontWeight.w600),
       WindowsNeoThemeFamily.miku || WindowsNeoThemeFamily.custom => base,
     };
   }
@@ -1530,7 +1628,8 @@ class WindowsNeoPageTransitionsBuilder extends PageTransitionsBuilder {
       WindowsNeoThemeFamily.popucom => const Offset(0, 0.020),
       WindowsNeoThemeFamily.corporate => const Offset(0.016, 0),
       WindowsNeoThemeFamily.miku ||
-      WindowsNeoThemeFamily.custom =>
+      WindowsNeoThemeFamily.custom ||
+      WindowsNeoThemeFamily.shu =>
         const Offset(0, 0.014),
     };
     return FadeTransition(

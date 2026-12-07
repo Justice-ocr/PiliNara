@@ -55,6 +55,24 @@ class _WindowsNeoHoverHaloState extends State<WindowsNeoHoverHalo> {
           stops: const [0, 0.42, 0.70, 1],
         ),
       ),
+      WindowsNeoThemeFamily.shu => BoxDecoration(
+        borderRadius: widget.borderRadius,
+        border: Border.all(
+          color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.72),
+          width: 0.8,
+        ),
+        gradient: RadialGradient(
+          center: const Alignment(-0.52, -0.62),
+          radius: 1.32,
+          colors: [
+            tokens.accent.withValues(alpha: haloAlpha * 0.92),
+            tokens.secondaryAccent.withValues(alpha: haloAlpha * 0.58),
+            tokens.tertiaryAccent.withValues(alpha: haloAlpha * 0.24),
+            Colors.transparent,
+          ],
+          stops: const [0, 0.36, 0.68, 1],
+        ),
+      ),
       WindowsNeoThemeFamily.exAstris => BoxDecoration(
         borderRadius: widget.borderRadius,
         border: Border.all(color: tokens.accent.withValues(alpha: 0.42)),
@@ -97,7 +115,9 @@ class _WindowsNeoHoverHaloState extends State<WindowsNeoHoverHalo> {
       ),
     };
     final boxShadow = switch (tokens.family) {
-      WindowsNeoThemeFamily.miku || WindowsNeoThemeFamily.popucom => [
+      WindowsNeoThemeFamily.miku ||
+      WindowsNeoThemeFamily.popucom ||
+      WindowsNeoThemeFamily.shu => [
         BoxShadow(
           color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.06),
           blurRadius: 14,

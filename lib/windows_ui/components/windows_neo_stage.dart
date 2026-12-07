@@ -203,7 +203,7 @@ class _WindowsNeoStageStateDossier extends StatelessWidget {
             left: BorderSide(color: Colors.white.withValues(alpha: 0.28)),
           ),
         ),
-      WindowsNeoThemeFamily.custom => BoxDecoration(
+      WindowsNeoThemeFamily.custom || WindowsNeoThemeFamily.shu => BoxDecoration(
           color: tokens.surfaceRaised.withValues(alpha: 0.92),
           borderRadius: tokens.mediaBadgeRadius,
           border: Border.all(
@@ -344,6 +344,7 @@ class _WindowsNeoStagePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     switch (family) {
       case WindowsNeoThemeFamily.miku:
+      case WindowsNeoThemeFamily.shu:
         _paintMiku(canvas, size);
       case WindowsNeoThemeFamily.ark:
         _paintArk(canvas, size);
@@ -363,6 +364,7 @@ class _WindowsNeoStagePainter extends CustomPainter {
   void _paintSceneCue(Canvas canvas, Size size) {
     if (family == WindowsNeoThemeFamily.miku ||
         family == WindowsNeoThemeFamily.custom ||
+        family == WindowsNeoThemeFamily.shu ||
         scene == WindowsNeoStageScene.video ||
         scene == WindowsNeoStageScene.live) {
       return;
@@ -380,6 +382,7 @@ class _WindowsNeoStagePainter extends CustomPainter {
         _paintCorporateScene(canvas, size);
       case WindowsNeoThemeFamily.miku:
       case WindowsNeoThemeFamily.custom:
+      case WindowsNeoThemeFamily.shu:
         break;
     }
   }
@@ -1009,6 +1012,7 @@ class _WindowsNeoStageOutlinePainter extends CustomPainter {
           );
       case WindowsNeoThemeFamily.miku:
       case WindowsNeoThemeFamily.custom:
+      case WindowsNeoThemeFamily.shu:
         break;
     }
   }
@@ -1222,6 +1226,7 @@ class _WindowsNeoMediaStagePainter extends _WindowsNeoStagePainter {
           );
       case WindowsNeoThemeFamily.miku:
       case WindowsNeoThemeFamily.custom:
+      case WindowsNeoThemeFamily.shu:
         final paint = Paint()
           ..color = alphaAccent
           ..strokeWidth = 1;

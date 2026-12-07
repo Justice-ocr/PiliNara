@@ -199,7 +199,8 @@ void main() {
     for (final family in WindowsNeoThemeFamily.values.where(
       (family) =>
           family != WindowsNeoThemeFamily.miku &&
-          family != WindowsNeoThemeFamily.custom,
+          family != WindowsNeoThemeFamily.custom &&
+          family != WindowsNeoThemeFamily.shu,
     )) {
       final tokens = WindowsNeoTokens.fromTheme(theme, family: family);
       expect(tokens.radiusSm, 0, reason: family.name);
@@ -255,6 +256,32 @@ void main() {
     expect(squared.usesRoundedGeometry, isFalse);
     expect(squared.cardRadius, BorderRadius.zero);
     expect(squared.actionRadius, BorderRadius.zero);
+  });
+
+  test('Shu family uses celadon-gold palette, soft geometry, and dawn/dusk art', () {
+    final lightTokens = WindowsNeoTokens.fromTheme(
+      ThemeData.light(),
+      family: WindowsNeoThemeFamily.shu,
+    );
+    final darkTokens = WindowsNeoTokens.fromTheme(
+      ThemeData.dark(),
+      family: WindowsNeoThemeFamily.shu,
+    );
+
+    expect(lightTokens.usesRoundedGeometry, isTrue);
+    expect(lightTokens.radiusMd, 12);
+    expect(lightTokens.shellMark, '黍');
+    expect(lightTokens.shellWordmark, 'SHU');
+    expect(lightTokens.accentInk.computeLuminance(), lessThan(0.22));
+    expect(darkTokens.isDarkSurface, isTrue);
+    expect(
+      WindowsNeoThemeFamily.shu.backdropAssetFor(Brightness.light),
+      'assets/images/windows_neo_shu_dawn.jpg',
+    );
+    expect(
+      WindowsNeoThemeFamily.shu.backdropAssetFor(Brightness.dark),
+      'assets/images/windows_neo_shu_dusk.jpg',
+    );
   });
 
   test('Miku visual identity is isolated from every other family', () {

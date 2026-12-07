@@ -1,4 +1,5 @@
 import 'package:PiliPlus/windows_ui/components/windows_neo_hover_halo.dart';
+import 'package:PiliPlus/windows_ui/components/windows_neo_shu_effects.dart';
 import 'package:PiliPlus/windows_ui/foundation/windows_neo_theme.dart';
 import 'package:PiliPlus/windows_ui/motion/windows_neo_motion.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,8 @@ class WindowsNeoCardShell extends StatefulWidget {
 class _WindowsNeoCardShellState extends State<WindowsNeoCardShell> {
   bool _focused = false;
   bool _pressed = false;
+  int _burstNonce = 0;
+  Offset? _burstOrigin;
 
   void _setPressed(bool value) {
     if (_pressed != value) setState(() => _pressed = value);
@@ -39,10 +42,12 @@ class _WindowsNeoCardShellState extends State<WindowsNeoCardShell> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.windowsNeo;
+    final isShu = tokens.family == WindowsNeoThemeFamily.shu;
     final highlighted = widget.hovered || _focused;
     final hoverOffset = switch (tokens.family) {
       WindowsNeoThemeFamily.miku ||
       WindowsNeoThemeFamily.popucom => const Offset(0, -0.012),
+      WindowsNeoThemeFamily.shu => const Offset(0, -0.008),
       WindowsNeoThemeFamily.exAstris => const Offset(0, -0.005),
       _ => Offset.zero,
     };
@@ -81,7 +86,15 @@ class _WindowsNeoCardShellState extends State<WindowsNeoCardShell> {
                   child: InkWell(
                     onTap: widget.onTap,
                     onTapDown: widget.onTap != null
-                        ? (_) => _setPressed(true)
+                        ? (details) {
+                            _setPressed(true);
+                            if (isShu) {
+                              setState(() {
+                                _burstOrigin = details.localPosition;
+                                _burstNonce++;
+                              });
+                            }
+                          }
                         : null,
                     onTapUp: widget.onTap != null
                         ? (_) => _setPressed(false)
@@ -101,6 +114,20 @@ class _WindowsNeoCardShellState extends State<WindowsNeoCardShell> {
                     child: widget.child,
                   ),
                 ),
+                if (isShu) ...[
+                  Positioned.fill(
+                    child: WindowsNeoShuBorderBeam(
+                      active: highlighted,
+                      borderRadius: tokens.cardRadius,
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: WindowsNeoShuSakugaBurst(
+                      burstNonce: _burstNonce,
+                      origin: _burstOrigin,
+                    ),
+                  ),
+                ],
                 Positioned(
                   top: 0,
                   left: tokens.spaceLg,
@@ -132,9 +159,7 @@ class _WindowsNeoCardShellState extends State<WindowsNeoCardShell> {
                           gradient: tokens.cardAccentGradient,
                           borderRadius: BorderRadius.vertical(
                             bottom: Radius.circular(
-                              tokens.family == WindowsNeoThemeFamily.miku
-                                  ? 2
-                                  : 0,
+                              tokens.usesRoundedGeometry ? 2 : 0,
                             ),
                           ),
                         ),

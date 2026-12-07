@@ -1,5 +1,6 @@
 import 'dart:io' show File;
 
+import 'package:PiliPlus/windows_ui/components/windows_neo_shu_effects.dart';
 import 'package:PiliPlus/windows_ui/foundation/windows_neo_theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,8 +12,10 @@ class WindowsNeoBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.windowsNeo;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final artworkAsset = tokens.family.backdropAsset;
+    final brightness = Theme.of(context).brightness;
+    final dark = brightness == Brightness.dark;
+    final artworkAsset = tokens.family.backdropAssetFor(brightness);
+    final isShu = tokens.family == WindowsNeoThemeFamily.shu;
     final customPath = tokens.family == WindowsNeoThemeFamily.custom
         ? WindowsNeoThemeController.customWallpaper.value
         : '';
@@ -25,15 +28,21 @@ class WindowsNeoBackdrop extends StatelessWidget {
               0.04,
               0.24,
             )
+          : isShu
+          ? (dark ? 0.11 : 0.09)
           : (dark ? 0.08 : 0.06),
       WindowsNeoThemeDepth.complex => hasCustomFile
           ? (WindowsNeoThemeController.customOpacity.value * 0.9).clamp(
               0.05,
               0.28,
             )
+          : isShu
+          ? (dark ? 0.15 : 0.12)
           : (dark ? 0.12 : 0.09),
       WindowsNeoThemeDepth.maximal => hasCustomFile
           ? WindowsNeoThemeController.customOpacity.value
+          : isShu
+          ? (dark ? 0.19 : 0.15)
           : (dark ? 0.15 : 0.11),
     };
     final hasArtwork = artworkAsset != null || hasCustomFile;
@@ -55,7 +64,9 @@ class WindowsNeoBackdrop extends StatelessWidget {
                     : Image.asset(
                         artworkAsset!,
                         fit: BoxFit.cover,
-                        alignment: Alignment.centerRight,
+                        alignment: isShu
+                            ? Alignment.center
+                            : Alignment.centerRight,
                         filterQuality: FilterQuality.medium,
                       ),
               ),
@@ -68,11 +79,17 @@ class WindowsNeoBackdrop extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
-                    colors: [
-                      tokens.background.withValues(alpha: 0.84),
-                      tokens.background.withValues(alpha: 0.56),
-                      tokens.background.withValues(alpha: 0.72),
-                    ],
+                    colors: isShu
+                        ? [
+                            tokens.background.withValues(alpha: dark ? 0.76 : 0.80),
+                            tokens.background.withValues(alpha: dark ? 0.44 : 0.48),
+                            tokens.background.withValues(alpha: dark ? 0.62 : 0.64),
+                          ]
+                        : [
+                            tokens.background.withValues(alpha: 0.84),
+                            tokens.background.withValues(alpha: 0.56),
+                            tokens.background.withValues(alpha: 0.72),
+                          ],
                     stops: const [0, 0.46, 1],
                   ),
                 ),
@@ -94,6 +111,12 @@ class WindowsNeoBackdrop extends StatelessWidget {
                   ),
                   motifColor: (dark ? tokens.stageMotifColor : tokens.accentInk)
                       .withValues(alpha: dark ? 0.08 : 0.06),
+                  secondaryMotifColor: tokens.secondaryAccent.withValues(
+                    alpha: dark ? 0.14 : 0.12,
+                  ),
+                  tertiaryMotifColor: tokens.tertiaryAccent.withValues(
+                    alpha: dark ? 0.14 : 0.09,
+                  ),
                   backdropPattern: tokens.identity.backdropPattern,
                   family: tokens.family,
                   depth: tokens.depth,
@@ -115,6 +138,8 @@ class _WindowsNeoDotGrid extends CustomPainter {
     required this.dotColor,
     required this.watermarkColor,
     required this.motifColor,
+    required this.secondaryMotifColor,
+    required this.tertiaryMotifColor,
     required this.backdropPattern,
     required this.family,
     required this.depth,
@@ -126,6 +151,8 @@ class _WindowsNeoDotGrid extends CustomPainter {
   final Color dotColor;
   final Color watermarkColor;
   final Color motifColor;
+  final Color secondaryMotifColor;
+  final Color tertiaryMotifColor;
   final WindowsNeoBackdropPattern backdropPattern;
   final WindowsNeoThemeFamily family;
   final WindowsNeoThemeDepth depth;
@@ -165,6 +192,14 @@ class _WindowsNeoDotGrid extends CustomPainter {
           _paintPlayfulBlocks(canvas, size);
         case WindowsNeoBackdropPattern.studioGrid:
           _paintStudioGrid(canvas, size);
+        case WindowsNeoBackdropPattern.terraceContours:
+          paintShuTerraceBackdrop(
+            canvas,
+            size,
+            jadeColor: motifColor,
+            goldColor: secondaryMotifColor,
+            lapisColor: tertiaryMotifColor,
+          );
       }
     }
     if (depth == WindowsNeoThemeDepth.maximal) {
@@ -207,6 +242,11 @@ class _WindowsNeoDotGrid extends CustomPainter {
       WindowsNeoThemeFamily.custom => (
           Offset(size.width - 184, size.height * .18),
           92.0,
+          0.0,
+        ),
+      WindowsNeoThemeFamily.shu => (
+          Offset(size.width - 172, size.height * .16),
+          96.0,
           0.0,
         ),
     };

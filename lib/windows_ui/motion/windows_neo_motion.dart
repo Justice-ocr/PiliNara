@@ -278,7 +278,8 @@ class _WindowsNeoStaggeredRevealState extends State<WindowsNeoStaggeredReveal>
               WindowsNeoThemeFamily.popucom => const Offset(0, 0.020),
               WindowsNeoThemeFamily.corporate => const Offset(0.014, 0),
               WindowsNeoThemeFamily.miku ||
-              WindowsNeoThemeFamily.custom =>
+              WindowsNeoThemeFamily.custom ||
+              WindowsNeoThemeFamily.shu =>
                 const Offset(0, 0.018),
             },
             end: Offset.zero,

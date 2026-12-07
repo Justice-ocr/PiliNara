@@ -13,6 +13,7 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/windows_ui/components/windows_neo_media_meta.dart';
+import 'package:PiliPlus/windows_ui/components/windows_neo_shu_effects.dart';
 import 'package:PiliPlus/windows_ui/components/windows_neo_trending_kit.dart';
 import 'package:PiliPlus/windows_ui/foundation/windows_neo_theme.dart';
 import 'package:PiliPlus/windows_ui/motion/windows_neo_motion.dart';
@@ -480,6 +481,50 @@ class _WindowsNeoCommandPaletteState extends State<WindowsNeoCommandPalette> {
         ? 0
         : _selectedIndex.clamp(0, actions.length - 1);
 
+    final isShu = tokens.family == WindowsNeoThemeFamily.shu;
+    final paletteBody = Focus(
+      onKeyEvent: _handleKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildInputHeader(
+            tokens,
+            theme,
+            isCommandInput: isCommandInput,
+            actions: actions,
+            safeIndex: safeIndex,
+          ),
+          Divider(
+            height: 1,
+            color: tokens.border.withValues(alpha: 0.45),
+          ),
+          if (raw.isEmpty) _buildModeBar(tokens, theme),
+          if (_isDiscoverHome)
+            Flexible(child: _buildDiscoverView(tokens, theme))
+          else if (actions.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Text(
+                '没有匹配的命令，去掉 > 可直接搜索全站',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.muted,
+                ),
+              ),
+            )
+          else
+            Flexible(
+              child: _buildActionList(
+                tokens,
+                theme,
+                actions,
+                safeIndex,
+              ),
+            ),
+          _buildFooter(tokens, theme),
+        ],
+      ),
+    );
+
     return Align(
       alignment: const Alignment(0, -0.52),
       child: Material(
@@ -488,65 +533,31 @@ class _WindowsNeoCommandPaletteState extends State<WindowsNeoCommandPalette> {
           constraints: const BoxConstraints(maxWidth: 680, maxHeight: 560),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: ClipRRect(
-              borderRadius: tokens.panelRadius,
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: tokens.surface.withValues(alpha: 0.95),
+            child: isShu
+                ? WindowsNeoShuLiquidGlass(
                     borderRadius: tokens.panelRadius,
-                    border: Border.all(
-                      color: tokens.accentBorder.withValues(alpha: 0.52),
-                      width: 1.2,
-                    ),
-                    boxShadow: tokens.cardHoverShadow,
-                  ),
-                  child: Focus(
-                    onKeyEvent: _handleKey,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildInputHeader(
-                          tokens,
-                          theme,
-                          isCommandInput: isCommandInput,
-                          actions: actions,
-                          safeIndex: safeIndex,
-                        ),
-                        Divider(
-                          height: 1,
-                          color: tokens.border.withValues(alpha: 0.45),
-                        ),
-                        if (raw.isEmpty) _buildModeBar(tokens, theme),
-                        if (_isDiscoverHome)
-                          Flexible(child: _buildDiscoverView(tokens, theme))
-                        else if (actions.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 28),
-                            child: Text(
-                              '没有匹配的命令，去掉 > 可直接搜索全站',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: tokens.muted,
-                              ),
-                            ),
-                          )
-                        else
-                          Flexible(
-                            child: _buildActionList(
-                              tokens,
-                              theme,
-                              actions,
-                              safeIndex,
-                            ),
+                    blurSigma: 20,
+                    surfaceOpacity: tokens.isDarkSurface ? 0.88 : 0.90,
+                    child: paletteBody,
+                  )
+                : ClipRRect(
+                    borderRadius: tokens.panelRadius,
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.surface.withValues(alpha: 0.95),
+                          borderRadius: tokens.panelRadius,
+                          border: Border.all(
+                            color: tokens.accentBorder.withValues(alpha: 0.52),
+                            width: 1.2,
                           ),
-                        _buildFooter(tokens, theme),
-                      ],
+                          boxShadow: tokens.cardHoverShadow,
+                        ),
+                        child: paletteBody,
+                      ),
                     ),
                   ),
-                ),
-              ),
-            ),
           ),
         ),
       ),

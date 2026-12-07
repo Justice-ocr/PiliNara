@@ -2,6 +2,7 @@ import 'dart:io' show File;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:PiliPlus/windows_ui/components/windows_neo_shu_effects.dart';
 import 'package:PiliPlus/windows_ui/foundation/windows_neo_theme.dart';
 import 'package:PiliPlus/windows_ui/motion/windows_neo_motion.dart';
 import 'package:file_picker/file_picker.dart';
@@ -678,8 +679,9 @@ class _ThemeFamilyCardState extends State<_ThemeFamilyCard> {
     final customFile = customPath.isNotEmpty ? File(customPath) : null;
     final hasCustomFile = customFile != null && customFile.existsSync();
     final asset =
-        widget.definition.family.backdropAsset ??
+        widget.definition.family.backdropAssetFor(theme.brightness) ??
         'assets/images/windows_neo_miku_sidebar.png';
+    final isShu = widget.definition.family == WindowsNeoThemeFamily.shu;
     final cardRadius = preview.cardRadius;
 
     return MouseRegion(
@@ -764,6 +766,16 @@ class _ThemeFamilyCardState extends State<_ThemeFamilyCard> {
                           ),
                         ),
                       ),
+                      if (isShu)
+                        Positioned.fill(
+                          child: WindowsNeoShuBorderBeam(
+                            active: widget.selected || _hovered,
+                            borderRadius: BorderRadius.vertical(
+                              top: cardRadius.topLeft,
+                            ),
+                            strokeWidth: 1.5,
+                          ),
+                        ),
                       Positioned(
                         left: 10,
                         top: 8,

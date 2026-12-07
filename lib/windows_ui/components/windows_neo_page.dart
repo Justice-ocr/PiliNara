@@ -321,6 +321,18 @@ class _WindowsNeoPageHeaderCuePainter extends CustomPainter {
       case WindowsNeoThemeFamily.miku:
       case WindowsNeoThemeFamily.custom:
         break;
+      case WindowsNeoThemeFamily.shu:
+        final path = Path()
+          ..moveTo(size.width * 0.56, size.height - 10)
+          ..quadraticBezierTo(
+            size.width * 0.72,
+            size.height - 18,
+            size.width - 28,
+            size.height - 8,
+          );
+        canvas
+          ..drawPath(path, rulePaint)
+          ..drawCircle(Offset(size.width - 20, size.height - 10), 2.5, accentPaint);
     }
   }
 
