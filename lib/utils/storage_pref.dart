@@ -51,6 +51,7 @@ import 'package:flex_seed_scheme/flex_seed_scheme.dart' show FlexSchemeVariant;
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:uuid/uuid.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 关键词过滤规则列表的匹配入口，语义等价于逐项独立匹配、命中任一。
@@ -606,10 +607,44 @@ abstract final class Pref {
     defaultValue: false,
   );
 
-  static String get blockServer => _setting.get(
-    SettingBoxKey.blockServer,
-    defaultValue: HttpString.sponsorBlockBaseUrl,
-  );
+  static String get _communityTokenKey =>
+      '${SettingBoxKey.blockCommunityToken}:${blockServer}';
+
+  static String get communityToken {
+    String? token = _setting.get(_communityTokenKey);
+    if (token == null ||
+        !RegExp(r'^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
+            .hasMatch(token)) {
+      token = const Uuid().v4();
+      _setting.put(_communityTokenKey, token);
+    }
+    return token;
+  }
+
+  static Future<void> resetCommunityToken() =>
+      _setting.put(_communityTokenKey, const Uuid().v4());
+
+  static String get blockServer {
+    final saved = _setting.get(SettingBoxKey.blockServer) as String?;
+    if (saved == null || saved.isEmpty) return HttpString.sponsorBlockBaseUrl;
+    final uri = Uri.tryParse(saved.trim());
+    if (uri == null || !uri.hasAuthority || uri.scheme != 'https') {
+      return HttpString.sponsorBlockBaseUrl;
+    }
+    final host = uri.host.toLowerCase();
+    if (host == 'bsbsb.top' || host.endsWith('.bsbsb.top') ||
+        host == 'bsbsb.xyz' || host.endsWith('.bsbsb.xyz') ||
+        host == 'bsbsb.cc' || host.endsWith('.bsbsb.cc')) {
+      return HttpString.sponsorBlockBaseUrl;
+    }
+    final path = uri.path.replaceAll(RegExp(r'/+$'), '');
+    final communityPath = path.endsWith('/community')
+        ? path
+        : '${path.isEmpty ? '' : path}/community';
+    return uri
+        .replace(path: communityPath, query: null, fragment: null)
+        .toString();
+  }
 
   static bool get blockTrack =>
       _setting.get(SettingBoxKey.blockTrack, defaultValue: !kDebugMode);

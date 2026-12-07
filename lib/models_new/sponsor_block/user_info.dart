@@ -18,6 +18,16 @@ class UserInfo {
     segmentCount: json['segmentCount'],
   );
 
+  factory UserInfo.fromCommunityJson(Map<String, dynamic> json) {
+    final lifetime = json['lifetime'];
+    if (lifetime is! Map) throw const FormatException('缺少 lifetime 贡献数据');
+    return UserInfo(
+      viewCount: (lifetime['skips'] as num?)?.round() ?? 0,
+      minutesSaved: ((lifetime['savedMs'] as num?) ?? 0) / 60000,
+      segmentCount: (lifetime['submissions'] as num?)?.round() ?? 0,
+    );
+  }
+
   @override
   String toString() {
     String minutes = DurationUtils.formatTimeDuration(
@@ -26,8 +36,8 @@ class UserInfo {
     if (minutes.isEmpty) {
       minutes = '0分钟';
     }
-    return ('您提交了 ${NumUtils.formatPositiveDecimal(segmentCount)} 片段\n'
-        '您为大家节省了 ${NumUtils.formatPositiveDecimal(viewCount)} 片段\n'
+    return ('您提交了 ${NumUtils.formatPositiveDecimal(segmentCount)} 个片段\n'
+        '您的片段被社区跳过 ${NumUtils.formatPositiveDecimal(viewCount)} 次\n'
         '($minutes 的生命)');
   }
 }

@@ -273,6 +273,7 @@ abstract final class SettingBoxKey {
       blockLimit = 'blockLimit',
       blockColor = 'blockColor',
       blockUserID = 'blockUserID',
+      blockCommunityToken = 'blockCommunityToken',
       blockToast = 'blockToast',
       blockServer = 'blockServer',
       blockSkipWhenSeekIntoSegment = 'blockSkipWhenSeekIntoSegment',

@@ -1,7 +1,5 @@
-import 'dart:convert';
+import 'dart:convert' show utf8;
 
-import 'package:PiliPlus/build_config.dart';
-import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/sponsor_block_api.dart';
@@ -9,69 +7,143 @@ import 'package:PiliPlus/models/common/sponsor_block/post_segment_model.dart';
 import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
+import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
-import 'package:PiliPlus/utils/utils.dart';
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 
-/// https://github.com/hanydd/BilibiliSponsorBlock/wiki/API
+/// Client for the community-maintained BilibiliSponsorBlock API.
+/// Read endpoints use /community/api/segments; all writes carry a dedicated
+/// per-install UUID token and are translated at this boundary only.
 abstract final class SponsorBlock {
   static String get blockServer => Pref.blockServer;
-  static final options = Options(
-    followRedirects: true,
-    // https://github.com/hanydd/BilibiliSponsorBlock/wiki/API#1-%E5%85%AC%E7%94%A8%E5%8F%82%E6%95%B0
-    headers: kDebugMode
-        ? null
-        : {
-            'origin': Constants.appName,
-            'x-ext-version': BuildConfig.versionName,
-          },
-    validateStatus: (status) => true,
-  );
+  static String get _base => blockServer.replaceAll(RegExp(r'/+$'), '');
+  static String _api(String path) => '$_base/api/$path';
 
-  static Error getErrMsg(Response res) {
-    String statusMessage = switch (res.statusCode) {
-      200 => '意料之外的响应',
-      400 => '参数错误',
-      403 => '被自动审核机制拒绝',
-      404 => '未找到数据',
-      409 => '重复提交',
-      429 => '提交太快（触发速率控制）',
-      500 => '服务器无法获取信息',
-      -1 => res.data['message'].toString(), // DioException
-      _ => res.statusMessage ?? res.statusCode.toString(),
-    };
-    if (res.statusCode != null && res.statusCode != -1) {
-      final data = res.data;
-      if (res.statusCode == 200 ||
-          (data is String && data.isNotEmpty && data.length < 200)) {
-        statusMessage = '$statusMessage：$data';
-      }
+  static String _cacheKey(String bvid, int cid) =>
+      'communitySponsorBlockSegments:$_base:$bvid:$cid';
+
+  static List<SegmentItemModel>? _cachedSegments(String bvid, int cid) {
+    final key = _cacheKey(bvid, cid);
+    final cached = GStorage.localCache.get(key);
+    if (cached is! Map ||
+        cached['fetchedAt'] is! int ||
+        DateTime.now().millisecondsSinceEpoch - (cached['fetchedAt'] as int) >
+            const Duration(hours: 1).inMilliseconds ||
+        cached['segments'] is! List) {
+      return null;
     }
-    return Error(statusMessage, code: res.statusCode);
+    try {
+      return (cached['segments'] as List)
+          .map(
+            (item) => SegmentItemModel.fromNormalizedJson(
+              (item as Map).cast<String, dynamic>(),
+            ),
+          )
+          .toList();
+    } catch (_) {
+      GStorage.localCache.delete(key);
+      return null;
+    }
   }
 
-  static String _api(String url) => '$blockServer/api/$url';
+  static Future<void> _cacheSegments(
+    String bvid,
+    int cid,
+    List<SegmentItemModel> segments,
+  ) async {
+    final key = _cacheKey(bvid, cid);
+    if (segments.isEmpty) {
+      await GStorage.localCache.delete(key);
+    } else {
+      await GStorage.localCache.put(key, {
+        'fetchedAt': DateTime.now().millisecondsSinceEpoch,
+        'segments': segments.map((item) => item.toJson()).toList(),
+      });
+    }
+  }
+
+  static final options = Options(
+    followRedirects: false,
+    receiveTimeout: const Duration(seconds: 8),
+    sendTimeout: const Duration(seconds: 8),
+    validateStatus: (status) => status != null,
+  );
+
+  static Error _error(Response response) {
+    final data = response.data;
+    final message = data is Map
+        ? (data['error'] ?? data['message'] ?? data['detail'])?.toString()
+        : data is String && data.isNotEmpty
+        ? data
+        : null;
+    final status = response.statusCode;
+    final fallback = switch (status) {
+      400 => '请求参数无效',
+      403 => '社区服务拒绝请求',
+      404 => '未找到相关数据',
+      405 => '请求或重复操作不受支持',
+      409 => '数据已存在或发生冲突',
+      422 => '提交的数据未通过验证',
+      429 => '操作太频繁，请稍后再试',
+      500 || 502 || 503 => '社区服务暂不可用',
+      _ => response.statusMessage ?? '请求失败',
+    };
+    return Error(
+      message == null ? fallback : '$fallback：$message',
+      code: status,
+    );
+  }
+
+  static List<SegmentItemModel> _parseSegments(dynamic data) {
+    if (data is! List) throw const FormatException('社区返回的片段不是列表');
+    final segments = <SegmentItemModel>[];
+    for (final item in data) {
+      if (item is! Map) continue;
+      try {
+        segments.add(
+          SegmentItemModel.fromCommunityJson(item.cast<String, dynamic>()),
+        );
+      } on FormatException {
+        // Unknown categories/actions and invalid ranges must not poison playback.
+      } on TypeError {
+        // Ignore malformed individual rows, preserving any valid segments.
+      }
+    }
+    return segments;
+  }
 
   static Future<LoadingState<List<SegmentItemModel>>> getSkipSegments({
     required String bvid,
     required int cid,
   }) async {
-    final res = await Request().get(
-      _api(SponsorBlockApi.skipSegments),
-      queryParameters: {
-        'videoID': bvid,
-        'cid': cid,
-      },
-      options: options,
-    );
-
-    if (res.statusCode == 200) {
-      if (res.data case final List list) {
-        return Success(list.map((i) => SegmentItemModel.fromJson(i)).toList());
+    try {
+      final res = await Request().get(
+        _api(SponsorBlockApi.segments),
+        queryParameters: {'bv': bvid, 'cid': cid.toString()},
+        options: options,
+      );
+      if (res.statusCode == 200) {
+        try {
+          final segments = _parseSegments(res.data);
+          await _cacheSegments(bvid, cid, segments);
+          return Success(segments);
+        } on FormatException catch (e) {
+          return Error('社区片段数据无效：$e');
+        } on TypeError catch (e) {
+          return Error('社区片段数据无效：$e');
+        }
       }
+      if (res.statusCode == 429 || (res.statusCode ?? 0) >= 500) {
+        final cached = _cachedSegments(bvid, cid);
+        if (cached != null) return Success(cached);
+      }
+      return _error(res);
+    } catch (e) {
+      final cached = _cachedSegments(bvid, cid);
+      if (cached != null) return Success(cached);
+      return Error('连接社区片段服务失败：$e');
     }
-    return getErrMsg(res);
   }
 
   static Future<LoadingState<void>> voteOnSponsorTime({
@@ -80,57 +152,74 @@ abstract final class SponsorBlock {
     SegmentType? category,
   }) async {
     assert((type == null) != (category == null));
-    final res = await Request().post(
-      _api(SponsorBlockApi.voteOnSponsorTime),
-      queryParameters: {
-        'UUID': uuid,
-        'type': ?type,
-        'category': ?category?.name,
-        'userID': Pref.blockUserID,
-      },
-      options: options,
-    );
-    return res.statusCode == 200 ? const Success(null) : getErrMsg(res);
+    try {
+      final res = await Request().post(
+        _api(SponsorBlockApi.voteOnSponsorTime),
+        data: {
+          'token': Pref.communityToken,
+          'UUID': uuid,
+          if (type != null) 'type': type,
+          if (category != null) 'category': category.name,
+        },
+        options: options,
+      );
+      return res.statusCode == 200 ? const Success(null) : _error(res);
+    } catch (e) {
+      return Error('社区投票失败：$e');
+    }
   }
 
   static Future<LoadingState<void>> viewedVideoSponsorTime(String uuid) async {
-    final res = await Request().post(
-      _api(SponsorBlockApi.viewedVideoSponsorTime),
-      data: {'UUID': uuid},
-      options: options,
-    );
-    return res.statusCode == 200 ? const Success(null) : getErrMsg(res);
+    try {
+      final res = await Request().post(
+        _api(SponsorBlockApi.viewedVideoSponsorTime),
+        data: {'UUID': uuid},
+        options: options,
+      );
+      return res.statusCode == 200 ? const Success(null) : _error(res);
+    } catch (e) {
+      return Error('记录社区片段观看失败：$e');
+    }
   }
 
   static Future<LoadingState<void>> uptimeStatus() async {
-    final res = await Request().get(
-      _api(SponsorBlockApi.uptimeStatus),
-      options: options,
-    );
-    if (res.statusCode == 200 &&
-        res.data is String &&
-        Utils.isStringNumeric(res.data)) {
-      return const Success(null);
+    try {
+      final res = await Request().get(
+        _api(SponsorBlockApi.ready),
+        options: options,
+      );
+      if (res.statusCode == 200 &&
+          res.data is Map &&
+          res.data['ready'] == true) {
+        return const Success(null);
+      }
+      return _error(res);
+    } catch (e) {
+      return Error('连接社区服务失败：$e');
     }
-    return getErrMsg(res);
   }
 
-  static Future<LoadingState<UserInfo>> userInfo(
-    List<String> query, {
-    String? userId,
-  }) async {
-    final res = await Request().get(
-      _api(SponsorBlockApi.userInfo),
-      queryParameters: {
-        'userID': userId ?? Pref.blockUserID,
-        'values': jsonEncode(query),
-      },
-      options: options,
-    );
-    if (res.statusCode == 200) {
-      return Success(UserInfo.fromJson(res.data));
+  static Future<LoadingState<UserInfo>> userInfo({String? userId}) async {
+    try {
+      final res = await Request().post(
+        _api(SponsorBlockApi.contributionStats),
+        data: {
+          'token': userId ?? Pref.communityToken,
+          'year': DateTime.now().year,
+        },
+        options: options,
+      );
+      if (res.statusCode == 200 && res.data is Map<String, dynamic>) {
+        try {
+          return Success(UserInfo.fromCommunityJson(res.data));
+        } catch (e) {
+          return Error('社区贡献数据无效：$e');
+        }
+      }
+      return _error(res);
+    } catch (e) {
+      return Error('读取社区贡献统计失败：$e');
     }
-    return getErrMsg(res);
   }
 
   static Future<LoadingState<List<SegmentItemModel>>> postSkipSegments({
@@ -139,67 +228,66 @@ abstract final class SponsorBlock {
     required double videoDuration,
     required List<PostSegmentModel> segments,
   }) async {
-    final res = await Request().post(
-      _api(SponsorBlockApi.skipSegments),
-      data: {
-        'videoID': bvid,
-        'cid': cid.toString(),
-        'userID': Pref.blockUserID,
-        'userAgent': kDebugMode
-            ? Constants.userAgent
-            : '${Constants.appName}/${BuildConfig.versionName}',
-        'videoDuration': videoDuration,
-        'segments': segments
-            .map(
-              (item) => {
-                'segment': [item.segment.first, item.segment.second],
-                'category': item.category.name,
-                'actionType': item.actionType.name,
-              },
-            )
-            .toList(),
-      },
-      options: options,
-    );
-
-    if (res.statusCode == 200) {
-      if (res.data case final List list) {
-        return Success(list.map((i) => SegmentItemModel.fromJson(i)).toList());
+    try {
+      final res = await Request().post(
+        _api(SponsorBlockApi.segments),
+        data: {
+          'token': Pref.communityToken,
+          'videoID': bvid,
+          'cid': cid.toString(),
+          'videoDuration': videoDuration,
+          'segments': segments
+              .map(
+                (item) => {
+                  'segment': [item.segment.first, item.segment.second],
+                  'category': item.category.name,
+                  'actionType': item.actionType.name,
+                },
+              )
+              .toList(),
+        },
+        options: options,
+      );
+      if (res.statusCode == 200) {
+        try {
+          return Success(_parseSegments(res.data));
+        } catch (e) {
+          return Error('社区投稿响应无效：$e');
+        }
       }
+      return _error(res);
+    } catch (e) {
+      return Error('社区投稿失败：$e');
     }
-    return getErrMsg(res);
   }
 
-  /// {
-  ///   "bvID": string,     // B站视频BVID
-  ///   "cid": string,      // 视频CID
-  ///   "ytbID": string,    // YouTube视频ID
-  ///   "UUID": string,     // 绑定记录的UUID（不是视频中片段的UUID，是绑定记录本身的UUID）
-  ///   "votes": int,       // 绑定记录的投票数
-  ///   "locked": int,      // 绑定记录是否锁定
-  /// }
-  /// TODO: show port video info dialog
+  static String _videoHashPrefix(String bvid) =>
+      sha256.convert(utf8.encode(bvid)).toString().substring(0, 4);
+
   static Future<LoadingState<String>> getPortVideo({
     required String bvid,
     required int cid,
   }) async {
-    final res = await Request().get(
-      _api(SponsorBlockApi.portVideo),
-      queryParameters: {
-        'videoID': bvid,
-        'cid': cid.toString(),
-      },
-      options: options,
-    );
-
-    if (res.statusCode == 200) {
-      if (res.data case final Map<String, dynamic> data) {
-        if (data['ytbID'] case String ytbId) {
-          return Success(ytbId);
+    try {
+      final res = await Request().get(
+        _api('${SponsorBlockApi.portVideo}/${_videoHashPrefix(bvid)}'),
+        options: options,
+      );
+      if (res.statusCode == 200 && res.data is List) {
+        for (final item in res.data as List) {
+          if (item is Map &&
+              item['bvID'] == bvid &&
+              item['cid'].toString() == cid.toString() &&
+              item['ytbID'] is String) {
+            return Success(item['ytbID'] as String);
+          }
         }
+        return const Error('未找到搬运视频绑定', code: 404);
       }
+      return _error(res);
+    } catch (e) {
+      return Error('查询搬运视频绑定失败：$e');
     }
-    return getErrMsg(res);
   }
 
   static Future<LoadingState<String>> postPortVideo({
@@ -208,25 +296,27 @@ abstract final class SponsorBlock {
     required String ytbId,
     required int videoDuration,
   }) async {
-    final res = await Request().post(
-      _api(SponsorBlockApi.portVideo),
-      data: {
-        'bvID': bvid,
-        'cid': cid.toString(),
-        'ytbID': ytbId,
-        'userID': Pref.blockUserID,
-        'biliDuration': videoDuration,
-      },
-      options: options,
-    );
-
-    if (res.statusCode == 200) {
-      if (res.data case final Map<String, dynamic> data) {
-        if (data['UUID'] case String uuid) {
-          return Success(uuid);
-        }
+    try {
+      final res = await Request().post(
+        _api(SponsorBlockApi.portVideo),
+        data: {
+          'token': Pref.communityToken,
+          'bvID': bvid,
+          'cid': cid.toString(),
+          'ytbID': ytbId,
+          'biliDuration': videoDuration,
+          'pageSource': ytbId,
+        },
+        options: options,
+      );
+      if (res.statusCode == 200 &&
+          res.data is Map &&
+          res.data['UUID'] is String) {
+        return Success(res.data['UUID'] as String);
       }
+      return _error(res);
+    } catch (e) {
+      return Error('提交搬运视频绑定失败：$e');
     }
-    return getErrMsg(res);
   }
 }

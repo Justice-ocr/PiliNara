@@ -412,7 +412,7 @@ class _WindowsNeoTitleBar extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const Expanded(
+                      Expanded(
                         child: DragToMoveArea(child: SizedBox.expand()),
                       ),
                     ],

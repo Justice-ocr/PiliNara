@@ -36,6 +36,51 @@ class SegmentItemModel {
         votes: json["votes"],
       );
 
+  factory SegmentItemModel.fromCommunityJson(Map<String, dynamic> json) {
+    final communitySegment = json['segment'];
+    final start =
+        json['startTime'] ??
+        (communitySegment is List && communitySegment.isNotEmpty
+            ? communitySegment[0]
+            : null);
+    final end =
+        json['endTime'] ??
+        (communitySegment is List && communitySegment.length > 1
+            ? communitySegment[1]
+            : start);
+    final category = json['category'];
+    final action = json['actionType'];
+    final uuid = json['UUID'];
+    if (start is! num ||
+        end is! num ||
+        category is! String ||
+        !SegmentType.values.any((item) => item.name == category) ||
+        action is! String ||
+        !const {'skip', 'mute', 'full', 'poi'}.contains(action) ||
+        uuid is! String ||
+        uuid.isEmpty ||
+        !start.isFinite ||
+        !end.isFinite ||
+        start < 0 ||
+        end < 0 ||
+        (action == 'full' && (start != 0 || end != 0)) ||
+        (action == 'poi' && start != end) ||
+        (!const {'full', 'poi'}.contains(action) && end <= start)) {
+      throw const FormatException('社区片段格式或范围无效');
+    }
+    return SegmentItemModel(
+      cid: json['cid']?.toString(),
+      category: category,
+      actionType: action,
+      segment: [(start * 1000).round(), (end * 1000).round()],
+      uuid: uuid,
+      videoDuration: json['videoDuration'] is num
+          ? (json['videoDuration'] as num) * 1000
+          : null,
+      votes: json['votes'] is int ? json['votes'] as int : null,
+    );
+  }
+
   factory SegmentItemModel.fromPgcJson(
     Map<String, dynamic> json,
     num? videoDuration,
