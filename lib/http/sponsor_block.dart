@@ -7,6 +7,7 @@ import 'package:PiliPlus/models/common/sponsor_block/post_segment_model.dart';
 import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
+import 'package:PiliPlus/services/logger.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:crypto/crypto.dart';
@@ -70,7 +71,20 @@ abstract final class SponsorBlock {
     validateStatus: (status) => status != null,
   );
 
+  static String _endpointLabel(Uri uri) =>
+      '${uri.host}${uri.hasPort ? ':${uri.port}' : ''}${uri.path}';
+
+  static void _logTransportFailure(String operation, Object error) {
+    final kind = error is DioException ? error.type.name : error.runtimeType;
+    logger.e('[SponsorBlock] $operation transport failure: $kind');
+  }
+
   static Error _error(Response response) {
+    final request = response.requestOptions;
+    logger.e(
+      '[SponsorBlock] ${request.method} ${_endpointLabel(request.uri)} '
+      'HTTP ${response.statusCode ?? 'no-status'}',
+    );
     final data = response.data;
     final message = data is Map
         ? (data['error'] ?? data['message'] ?? data['detail'])?.toString()
@@ -127,21 +141,37 @@ abstract final class SponsorBlock {
         try {
           final segments = _parseSegments(res.data);
           await _cacheSegments(bvid, cid, segments);
+          logger.i(
+            '[SponsorBlock] GET /api/segments HTTP 200, '
+            '${segments.length} segments',
+          );
           return Success(segments);
         } on FormatException catch (e) {
+          logger.e('[SponsorBlock] Invalid segment response: $e');
           return Error('社区片段数据无效：$e');
         } on TypeError catch (e) {
+          logger.e('[SponsorBlock] Invalid segment response: $e');
           return Error('社区片段数据无效：$e');
         }
       }
       if (res.statusCode == 429 || (res.statusCode ?? 0) >= 500) {
         final cached = _cachedSegments(bvid, cid);
-        if (cached != null) return Success(cached);
+        if (cached != null) {
+          logger.w(
+            '[SponsorBlock] GET /api/segments HTTP ${res.statusCode}; '
+            'using cached segments',
+          );
+          return Success(cached);
+        }
       }
       return _error(res);
     } catch (e) {
+      _logTransportFailure('GET /api/segments', e);
       final cached = _cachedSegments(bvid, cid);
-      if (cached != null) return Success(cached);
+      if (cached != null) {
+        logger.w('[SponsorBlock] GET transport failure; using cached segments');
+        return Success(cached);
+      }
       return Error('连接社区片段服务失败：$e');
     }
   }
@@ -230,7 +260,7 @@ abstract final class SponsorBlock {
   }) async {
     try {
       final res = await Request().post(
-        _api(SponsorBlockApi.segments),
+        _api(SponsorBlockApi.skipSegments),
         data: {
           'token': Pref.communityToken,
           'videoID': bvid,
@@ -250,13 +280,20 @@ abstract final class SponsorBlock {
       );
       if (res.statusCode == 200) {
         try {
-          return Success(_parseSegments(res.data));
+          final result = _parseSegments(res.data);
+          logger.i(
+            '[SponsorBlock] POST /api/skipSegments HTTP 200, '
+            '${result.length} segments returned',
+          );
+          return Success(result);
         } catch (e) {
+          logger.e('[SponsorBlock] Invalid submission response: $e');
           return Error('社区投稿响应无效：$e');
         }
       }
       return _error(res);
     } catch (e) {
+      _logTransportFailure('POST /api/skipSegments', e);
       return Error('社区投稿失败：$e');
     }
   }

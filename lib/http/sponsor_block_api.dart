@@ -1,5 +1,6 @@
 abstract final class SponsorBlockApi {
   static const String segments = 'segments';
+  static const String skipSegments = 'skipSegments';
   static const String voteOnSponsorTime = 'voteOnSponsorTime';
   static const String viewedVideoSponsorTime = 'viewedVideoSponsorTime';
   static const String portVideo = 'portVideo';

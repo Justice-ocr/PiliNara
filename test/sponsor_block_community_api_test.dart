@@ -105,7 +105,7 @@ void main() {
                   'UUID': 'seg-id',
                 },
               ];
-            } else if (options.uri.path.endsWith('/api/segments') &&
+            } else if (options.uri.path.endsWith('/api/skipSegments') &&
                 options.method == 'POST') {
               data = [
                 {
@@ -264,7 +264,7 @@ void main() {
         );
         expect(report.$4, {'UUID': 'seg-id'});
         final post = calls.firstWhere(
-          (e) => e.$2.endsWith('/api/segments') && e.$1 == 'POST',
+          (e) => e.$2.endsWith('/api/skipSegments') && e.$1 == 'POST',
         );
         expect(post.$4['token'], Pref.communityToken);
         expect(post.$4['videoID'], 'BV1234567890');
