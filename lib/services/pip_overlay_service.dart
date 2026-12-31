@@ -1,17 +1,20 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
+import 'package:PiliPlus/common/widgets/pip_control_button.dart';
+import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
+import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/services/logger.dart';
 import 'package:PiliPlus/services/pip_transition_coordinator.dart';
 import 'package:PiliPlus/services/route_stack_observer.dart';
 import 'package:PiliPlus/services/service_locator.dart';
-import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show PointerEnterEvent, PointerExitEvent, PointerScrollEvent;
@@ -76,6 +79,7 @@ class PipOverlayService {
 
   static VoidCallback? _onCloseCallback;
   static VoidCallback? _onTapToReturnCallback;
+  static int _sessionToken = 0;
 
   static void onTapToReturn() {
     final callback = _onTapToReturnCallback;
@@ -90,6 +94,32 @@ class PipOverlayService {
   static String? _savedVideoContextKey;
   static String? get savedVideoContextKey => _savedVideoContextKey;
   static final Map<String, dynamic> _savedControllers = {};
+
+  /// 当前小窗是否来自 Pop 收起（原视频页已离开路由栈，小窗独立持有其 +1 播放器引用计数）。
+  /// Push 收起时原视频页仍在路由栈内自行持有计数，此标志为 false。
+  static bool _isFromPop = false;
+  static bool get isFromPop => _isFromPop;
+
+  /// 消费并返回 [isFromPop]：恢复页接管小窗所有权时调用，防止恢复飞行期间
+  /// 被其他页面抢占时重复 dispose 播放器引用计数。
+  static bool consumeFromPop() {
+    final value = _isFromPop;
+    _isFromPop = false;
+    return value;
+  }
+
+  /// 当前小窗是否属于指定视频控制器（避免其他无关视频页 dispose 时误判自己正在小窗）。
+  static bool isCurrentOwner(Object controller) =>
+      isInPipMode && identical(_savedController, controller);
+
+  /// 当 Push 收起产生小窗的原视频页被强行移出路由栈（如 Get.offAll）时，
+  /// 将该页面原本持有的 +1 播放器引用计数正式转交给当前活跃小窗，
+  /// 避免后续小窗关闭或被抢占时漏掉 dispose。
+  static void adoptDetachedOwnerRef(Object controller) {
+    if (isCurrentOwner(controller)) {
+      _isFromPop = true;
+    }
+  }
 
   static bool isVideoLikeRoute(String route) {
     return route.startsWith('/video') || route.startsWith('/liveRoom');
@@ -148,6 +178,47 @@ class PipOverlayService {
     } catch (_) {}
   }
 
+  /// 同步复位保活标志并停止所有不触碰 Rx 的定时器/流监听（可在 build/initState 阶段安全调用）。
+  static void _resetAndStopControllerTimers(
+    dynamic savedController,
+    Iterable<dynamic> additionalControllers,
+  ) {
+    if (savedController is VideoDetailController) {
+      savedController
+        ..isEnteringPip = false
+        ..cancelBlockListener()
+        ..stopSkipTimer();
+    }
+    for (final controller in additionalControllers) {
+      _setEnteringPipFlag(controller, false);
+      if (controller is CommonIntroController) {
+        controller.cancelTimer();
+      }
+    }
+  }
+
+  /// 退休已由 GetX 注销（isClosed == true）的旧页面 controller：
+  /// 路由 pop 进小窗时 onClose 因 isEnteringPip 跳过了清理，小窗关闭或被抢占后
+  /// 在 overlay 移除且脱离 build 阶段后在此补执行完整资源释放。
+  /// 旧页面仍在路由栈内（isClosed == false）时绝不销毁，避免破坏其 Tab/ScrollController。
+  static void _scheduleDisposeRetiredControllers(
+    dynamic savedController,
+    List<dynamic> additionalControllers,
+  ) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final controller in additionalControllers) {
+        if (controller is CommonIntroController && controller.isClosed) {
+          controller.disposeAfterPip();
+        } else if (controller is VideoReplyController && controller.isClosed) {
+          controller.disposeAfterPip();
+        }
+      }
+      if (savedController is VideoDetailController && savedController.isClosed) {
+        savedController.disposeAfterPip();
+      }
+    });
+  }
+
   static void _setSystemAutoPipEnabled(
     PlPlayerController? plPlayerController,
     bool enabled,
@@ -169,24 +240,75 @@ class PipOverlayService {
     }
   }
 
-  // Release the page held by PiP only after stopPip captures its references.
-  // A page still in the route stack must only pause its player: disposing it
-  // consumes the shared player count and breaks the page when the user returns.
+  /// 在旧小窗让出共享播放器之前，同步采集最新播放位置并保存离线进度/上报心跳。
+  /// 必须在新内容接管共享单例前执行（不能等延迟回调或 post-frame），
+  /// 否则旧页面 positionListener 已解绑且共享播放器可能已被新视频/直播覆盖。
+  static void _snapshotSavedVideoProgress({
+    required VideoDetailController controller,
+    required PlPlayerController? player,
+  }) {
+    if (player == null) return;
+    final isSameSource =
+        !player.isLive &&
+        player.isCurrentVideoSource(
+          bvid: controller.bvid,
+          cid: controller.cid.value,
+        );
+    if (isSameSource) {
+      controller.playedTime = Duration(
+        milliseconds: player.positionInMilliseconds,
+      );
+      if (controller.isFileSource) {
+        controller.cacheLocalProgress();
+      }
+      controller.makeHeartBeat();
+    } else if (controller.isFileSource && controller.playedTime != null) {
+      controller.cacheLocalProgress();
+    }
+  }
+
+  // 释放小窗持有的旧视频页 owner。只能由 stopPip 在清空静态引用前捕获参数后
+  // 调用（releaseSavedOwner 标志），避免调用方在 stopPip 之后读取已清空的引用
+  // 导致释放静默失效。
+  // disposePlayer 语义：owner 页面已离开路由栈（如从列表点开新视频）才允许
+  // dispose；owner 仍在栈内（链式进入新视频/直播，稍后会返回恢复）只能暂停——
+  // dispose 会消耗 owner 页面持有的 _playerCount 计数，导致后续页面 dispose 时
+  // 计数归零、误销毁下层页面正在复用的播放器实例
   static void _releaseSavedVideoOwner({
     required VideoDetailController controller,
     required PlPlayerController? player,
     required bool disposePlayer,
+    bool immediate = true,
+    bool progressAlreadySaved = false,
   }) {
     controller
       ..isEnteringPip = false
       ..cancelBlockListener();
 
     if (player != null) {
-      controller.makeHeartBeat();
+      if (!progressAlreadySaved) {
+        _snapshotSavedVideoProgress(
+          controller: controller,
+          player: player,
+        );
+      }
+      final bool isSameVideoOwner =
+          !player.isLive &&
+          (immediate ||
+              player.matchesVideoSource(
+                bvid: controller.bvid,
+                cid: controller.cid.value,
+              ));
       if (disposePlayer) {
         videoPlayerServiceHandler?.onVideoDetailDispose(controller.heroTag);
         player.dispose();
-      } else {
+        // 当仍有其他驻栈页持有引用（_playerCount > 1）时，dispose() 仅递减计数
+        // 并提前返回，不会销毁底层播放器；若仍属旧视频源，必须显式 pause()，
+        // 避免新视频关闭自动播放未抢占播放器时旧声音残留后台。
+        if (isSameVideoOwner && player.videoPlayerController != null) {
+          player.pause();
+        }
+      } else if (isSameVideoOwner) {
         player.pause();
       }
     }
@@ -253,12 +375,14 @@ class PipOverlayService {
     dynamic controller,
     Map<String, dynamic>? additionalControllers,
     Rect? sourceRect,
+    bool fromPop = false,
   }) {
     if (isInPipMode) {
       return;
     }
 
     isInPipMode = true;
+    _isFromPop = fromPop;
     // 收起动画:从页面播放器矩形缩至小窗;sourceRect 为空(量取失败的
     // 兜底路径)时直接以活跃态出现
     transition.beginEnter(sourceRect: sourceRect);
@@ -276,8 +400,10 @@ class PipOverlayService {
       _savedControllers.addAll(additionalControllers);
     }
 
-    _overlayEntry = OverlayEntry(
+    final sessionToken = ++_sessionToken;
+    final overlayEntry = _overlayEntry = OverlayEntry(
       builder: (context) => PipWidget(
+        sessionToken: sessionToken,
         videoPlayerBuilder: videoPlayerBuilder,
         onClose: () {
           stopPip(callOnClose: true, immediate: true);
@@ -295,9 +421,12 @@ class PipOverlayService {
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isInPipMode || !identical(_overlayEntry, overlayEntry)) {
+        return;
+      }
       try {
         final overlayContext = Get.overlayContext ?? context;
-        Overlay.of(overlayContext).insert(_overlayEntry!);
+        Overlay.of(overlayContext).insert(overlayEntry);
 
         // 允许应用内小窗继续使用 Auto-PiP 手势
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -308,14 +437,33 @@ class PipOverlayService {
         if (kDebugMode) {
           debugPrint('Error inserting pip overlay: $e');
         }
+        final failedController = _savedController;
+        final failedPlayer = _savedPlayerController;
+        final failedFromPop = _isFromPop;
+        final failedAdditional = _savedControllers.values.toList(
+          growable: false,
+        );
+        _resetAndStopControllerTimers(failedController, failedAdditional);
         _setSystemAutoPipEnabled(plPlayerController, false);
         isInPipMode = false;
+        _isFromPop = false;
         transition.reset();
+        _onCloseCallback = null;
+        _onTapToReturnCallback = null;
         _overlayEntry = null;
         _savedController = null;
         _savedPlayerController = null;
         _savedVideoContextKey = null;
         _savedControllers.clear();
+        if (failedController is VideoDetailController) {
+          _releaseSavedVideoOwner(
+            controller: failedController,
+            player: failedPlayer,
+            disposePlayer: failedFromPop,
+            immediate: true,
+          );
+        }
+        _scheduleDisposeRetiredControllers(failedController, failedAdditional);
       }
     });
   }
@@ -348,6 +496,7 @@ class PipOverlayService {
     }
 
     isInPipMode = false;
+    _isFromPop = false;
     // 瞬时关闭(X 关闭已在窗体侧播完淡出、被其他视频抢占、握手 finalize 等)
     // 一律复位相位机;若页面此后才上报 attach,协调器会立即回调防止其
     // 停留在透明占位
@@ -361,8 +510,15 @@ class PipOverlayService {
 
     final closeCallback = callOnClose ? _onCloseCallback : null;
     final playerController = _savedPlayerController;
-    // The static fields are cleared below, so retain the owner before doing so.
+    // 静态引用即将被清空，释放 owner 所需的引用必须在此捕获
     final ownerToRelease = releaseSavedOwner ? _savedController : null;
+    if (ownerToRelease is VideoDetailController) {
+      // 在新页面初始化共享播放器之前同步采集当前位置并落盘离线进度/上报心跳
+      _snapshotSavedVideoProgress(
+        controller: ownerToRelease,
+        player: playerController,
+      );
+    }
     _onCloseCallback = null;
     _onTapToReturnCallback = null;
 
@@ -374,17 +530,14 @@ class PipOverlayService {
       );
     }
 
-    // 旧 controller 仍在路由栈内时，不能完整 onClose：
-    // TabController/ScrollController 仍会被旧页面再次使用。
-    // 若 controller 已由 GetX 关闭，页面已离栈，此时再执行完整清理。
-    if (shouldResetState && _savedController is VideoDetailController) {
-      final ctrl = _savedController as VideoDetailController;
-      ctrl.isEnteringPip = false;
-      ctrl.cancelBlockListener();
-      if (ctrl.isClosed) {}
-      for (final controller in _savedControllers.values) {
-        _setEnteringPipFlag(controller, false);
-      }
+    // 同步停止定时器与监听，并捕获待退休控制器引用；完整资源释放（可能触碰 Rx）
+    // 延后到 overlay 移除且脱离 build 阶段后执行，且仅针对已由 GetX 关闭（离栈）的实例。
+    final retiredController = shouldResetState ? _savedController : null;
+    final retiredAdditional = shouldResetState
+        ? _savedControllers.values.toList(growable: false)
+        : const <dynamic>[];
+    if (shouldResetState) {
+      _resetAndStopControllerTimers(retiredController, retiredAdditional);
     }
 
     _savedController = null;
@@ -414,23 +567,35 @@ class PipOverlayService {
 
     void removeAndCallback() {
       try {
-        overlayToRemove?.remove();
-        if (kDebugMode) {
-          debugPrint('[PiP] Overlay entry removed successfully');
+        if (overlayToRemove != null && overlayToRemove.mounted) {
+          overlayToRemove.remove();
+          if (kDebugMode) {
+            debugPrint('[PiP] Overlay entry removed successfully');
+          }
         }
       } catch (e) {
         if (kDebugMode) {
           debugPrint('Error removing pip overlay: $e');
         }
       }
+      // overlay 已移除，此时 dispose 播放器不会留下持有失效纹理的窗口
       if (ownerToRelease is VideoDetailController) {
         _releaseSavedVideoOwner(
           controller: ownerToRelease,
           player: playerController,
           disposePlayer: disposeSavedOwnerPlayer,
+          immediate: immediate,
+          progressAlreadySaved: true,
         );
       }
       closeCallback?.call();
+      if (shouldResetState &&
+          (retiredController != null || retiredAdditional.isNotEmpty)) {
+        _scheduleDisposeRetiredControllers(
+          retiredController,
+          retiredAdditional,
+        );
+      }
     }
 
     if (immediate) {
@@ -442,6 +607,7 @@ class PipOverlayService {
 }
 
 class PipWidget extends StatefulWidget {
+  final int sessionToken;
   final Widget Function(bool isNative, double width, double height)
   videoPlayerBuilder;
   final VoidCallback onClose;
@@ -449,6 +615,7 @@ class PipWidget extends StatefulWidget {
 
   const PipWidget({
     super.key,
+    this.sessionToken = 0,
     required this.videoPlayerBuilder,
     required this.onClose,
     required this.onTapToReturn,
@@ -484,13 +651,15 @@ class _PipWidgetState extends State<PipWidget>
     duration: PipTransitionCoordinator.closeFadeDuration,
   );
 
-  double _baseLong = 200; // 当前设备档的长边基准(未乘 _scale),build 时更新
-  double _baseShort = 112;
+  Size? _lastScreenSize;
 
-  double get _width =>
-      (PipOverlayService.isVertical ? _baseShort : _baseLong) * _scale;
-  double get _height =>
-      (PipOverlayService.isVertical ? _baseLong : _baseShort) * _scale;
+  ({double scale, double width, double height}) _displayGeometry(
+    Size screenSize,
+  ) => PipWindowMemory.resolveDisplayGeometry(
+    _scale,
+    screenSize,
+    isVertical: PipOverlayService.isVertical,
+  );
 
   bool _showControls = true;
   Timer? _hideTimer;
@@ -573,7 +742,8 @@ class _PipWidgetState extends State<PipWidget>
     _closeCtr.dispose();
     _hideTimer?.cancel();
     _wheelResizeTimer?.cancel();
-    if (PipOverlayService._overlayEntry != null) {
+    if (PipOverlayService._sessionToken == widget.sessionToken &&
+        PipOverlayService._overlayEntry != null) {
       PipOverlayService._onCloseCallback = null;
       PipOverlayService._onTapToReturnCallback = null;
     }
@@ -638,31 +808,66 @@ class _PipWidgetState extends State<PipWidget>
 
   void _onDoubleTap() {
     final screenSize = MediaQuery.of(context).size;
-    // 档位目标同样钳入连续区间(上限 0.95×短边):窄屏设备上 2.0 档由此
-    // 封顶不再溢出,双击最大档与捏合/滚轮上限统一。钳后与当前值几乎重合
-    // (已停在封顶档)则跳回 1.0 档,保证循环不卡死
-    double next = _scale < 1.1 ? 1.5 : (_scale < 1.6 ? 2.0 : 1.0);
+    final current = _displayGeometry(screenSize);
+    // 档位目标同样钳入连续区间(上限按方向分流:横屏 0.95×短边;竖屏
+    // factor×min(屏高,屏宽×宽高比),竖屏屏 0.8 / 横屏屏 0.95):窄屏/横屏
+    // 屏幕上 2.0 档由此封顶不再溢出。钳后与当前显示值几乎重合(已停在封顶
+    // 档)则跳回 1.0 档,保证循环不卡死
+    double next = current.scale < 1.1
+        ? 1.5
+        : (current.scale < 1.6 ? 2.0 : 1.0);
     next = PipWindowMemory.clampScaleContinuous(
       next,
       screenSize,
       isVertical: PipOverlayService.isVertical,
     );
-    if ((next - _scale).abs() < 0.05) {
+    if ((next - current.scale).abs() < 0.05) {
       next = PipWindowMemory.clampScaleContinuous(
         1.0,
         screenSize,
         isVertical: PipOverlayService.isVertical,
       );
     }
+    // 双击档位切换:按缩放前窗口距屏幕四边的距离,选较近的一对边作为锚定,
+    // 缩放后保持该边缘到屏幕边缘的距离不变。
+    // 否则贴右窗口放大→缩小会"跑到左边":放大时钳制把 _left 顶到
+    // screenW-w2(贴右);缩小时 _left=screenW-w2 落在合法区间内不变,
+    // 但右边缘变成 screenW-w2+w3 < screenW,视觉上窗口向左缩。
+    final oldWidth = current.width;
+    final oldHeight = current.height;
+    final oldLeft = (_left ?? 0.0)
+        .clamp(0.0, max(0.0, screenSize.width - oldWidth))
+        .toDouble();
+    final oldTop = (_top ?? 0.0)
+        .clamp(0.0, max(0.0, screenSize.height - oldHeight))
+        .toDouble();
+    final distLeft = oldLeft;
+    final distRight = screenSize.width - oldLeft - oldWidth;
+    final distTop = oldTop;
+    final distBottom = screenSize.height - oldTop - oldHeight;
+    final nextGeom = PipWindowMemory.resolveDisplayGeometry(
+      next,
+      screenSize,
+      isVertical: PipOverlayService.isVertical,
+    );
+
     setState(() {
       _scale = next;
 
-      // 缩放后立即计算并约束位置，防止按钮或部分窗口超出屏幕
-      _left = (_left ?? 0.0)
-          .clamp(0.0, max(0.0, screenSize.width - _width))
+      // 水平:距左≤距右则左锚定(_left 不变),否则右锚定(右边缘到屏距离不变)
+      final double newLeft = distLeft <= distRight
+          ? oldLeft
+          : screenSize.width - distRight - nextGeom.width;
+      // 垂直:距上≤距下则上锚定(_top 不变),否则下锚定(下边缘到屏距离不变)
+      final double newTop = distTop <= distBottom
+          ? oldTop
+          : screenSize.height - distBottom - nextGeom.height;
+      // 兜底钳制,防极端窗口/旋转后越界
+      _left = newLeft
+          .clamp(0.0, max(0.0, screenSize.width - nextGeom.width))
           .toDouble();
-      _top = (_top ?? 0.0)
-          .clamp(0.0, max(0.0, screenSize.height - _height))
+      _top = newTop
+          .clamp(0.0, max(0.0, screenSize.height - nextGeom.height))
           .toDouble();
     });
     PipWindowMemory.scale = _scale;
@@ -672,21 +877,33 @@ class _PipWidgetState extends State<PipWidget>
 
   // 捏合/滚轮:绕小窗中心把 _scale 设为目标值(钳入连续区间),再钳位置
   void _applyScaleAroundCenter(double targetScale, Size screenSize) {
-    final centerX = _left! + _width / 2;
-    final centerY = _top! + _height / 2;
+    final oldGeom = _displayGeometry(screenSize);
+    final oldLeft = (_left ?? 0.0)
+        .clamp(0.0, max(0.0, screenSize.width - oldGeom.width))
+        .toDouble();
+    final oldTop = (_top ?? 0.0)
+        .clamp(0.0, max(0.0, screenSize.height - oldGeom.height))
+        .toDouble();
+    final centerX = oldLeft + oldGeom.width / 2;
+    final centerY = oldTop + oldGeom.height / 2;
     _scale = PipWindowMemory.clampScaleContinuous(
       targetScale,
       screenSize,
       isVertical: PipOverlayService.isVertical,
     );
-    _left = centerX - _width / 2; // _width 已反映新 _scale
-    _top = centerY - _height / 2;
-    _clampPositionInScreen(screenSize);
+    final newGeom = _displayGeometry(screenSize);
+    _left = centerX - newGeom.width / 2;
+    _top = centerY - newGeom.height / 2;
+    _clampPositionInScreen(screenSize, newGeom.width, newGeom.height);
   }
 
-  void _clampPositionInScreen(Size screenSize) {
-    _left = _left!.clamp(0.0, max(0.0, screenSize.width - _width)).toDouble();
-    _top = _top!.clamp(0.0, max(0.0, screenSize.height - _height)).toDouble();
+  void _clampPositionInScreen(
+    Size screenSize,
+    double width,
+    double height,
+  ) {
+    _left = _left!.clamp(0.0, max(0.0, screenSize.width - width)).toDouble();
+    _top = _top!.clamp(0.0, max(0.0, screenSize.height - height)).toDouble();
   }
 
   @override
@@ -700,14 +917,13 @@ class _PipWidgetState extends State<PipWidget>
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-    final screenSize = MediaQuery.of(context).size;
+      final screenSize = MediaQuery.of(context).size;
       final bool isNative = PipOverlayService.isNativePip;
 
-      // 系统 PiP 模式下直接铺满窗口，且不执行任何自定义尺寸/位置计算：此时
-      // MediaQuery 给出的是系统 PiP 窗口自身的尺寸（非整屏），若照常钳制会把
-      // 缩放下限强加给小窗并写回会话记忆，退出 PiP 后小窗就永久停在最小档。
+      // 系统 PiP 模式下直接铺满窗口，且不执行任何自定义尺寸/位置计算；
       // 收起/归位动画同时让位（相位仍由协调器推进，回到应用内后自然衔接）。
       if (isNative) {
+        _lastScreenSize = null;
         return Positioned.fill(
           child: ColoredBox(
             color: Colors.black,
@@ -722,15 +938,24 @@ class _PipWidgetState extends State<PipWidget>
         );
       }
 
-    // 按当前窗口短边分档:手机维持现状,平板/桌面放大
-    _baseLong = PipWindowMemory.basePipLong(screenSize);
-    _baseShort = PipWindowMemory.basePipShort(screenSize);
-    _left ??= (PipWindowMemory.position?.dx ?? screenSize.width - _width - 16)
-        .clamp(0.0, max(0.0, screenSize.width - _width))
-        .toDouble();
-    _top ??= (PipWindowMemory.position?.dy ?? screenSize.height - _height - 100)
-        .clamp(0.0, max(0.0, screenSize.height - _height))
-        .toDouble();
+      // 显示尺寸实时按当前屏幕钳制，绝不反写 _scale 或 PipWindowMemory.scale：
+      // 关闭系统 PiP 后退场/重进应用首帧可能短暂拿到 PiP 尺寸，保持意图值独立后，
+      // 整屏尺寸到达即可自动恢复原大小（与 _left/_top 意图值分离同构）。
+      final geom = _displayGeometry(screenSize);
+      final dispWidth = geom.width;
+      final dispHeight = geom.height;
+      final bool screenSizeChanged =
+          _lastScreenSize != null && _lastScreenSize != screenSize;
+      _lastScreenSize = screenSize;
+
+      _left ??=
+          (PipWindowMemory.position?.dx ?? screenSize.width - dispWidth - 16)
+              .clamp(0.0, max(0.0, screenSize.width - dispWidth))
+              .toDouble();
+      _top ??=
+          (PipWindowMemory.position?.dy ?? screenSize.height - dispHeight - 100)
+              .clamp(0.0, max(0.0, screenSize.height - dispHeight))
+              .toDouble();
 
       return AnimatedBuilder(
         animation: Listenable.merge([_phaseCtr, _closeCtr, _transition]),
@@ -738,12 +963,17 @@ class _PipWidgetState extends State<PipWidget>
           final phase = _transition.phase;
           // 显示位置按当前屏幕钳回界内；不回写 _left/_top，窗口恢复时自动归位
           final dispLeft = _left!
-              .clamp(0.0, max(0.0, screenSize.width - _width))
+              .clamp(0.0, max(0.0, screenSize.width - dispWidth))
               .toDouble();
           final dispTop = _top!
-              .clamp(0.0, max(0.0, screenSize.height - _height))
+              .clamp(0.0, max(0.0, screenSize.height - dispHeight))
               .toDouble();
-          final miniRect = Rect.fromLTWH(dispLeft, dispTop, _width, _height);
+          final miniRect = Rect.fromLTWH(
+            dispLeft,
+            dispTop,
+            dispWidth,
+            dispHeight,
+          );
           final progress = PipTransitionCoordinator.animCurve.transform(
             _phaseCtr.value,
           );
@@ -756,7 +986,29 @@ class _PipWidgetState extends State<PipWidget>
               phase == PipPhase.entering || phase == PipPhase.restoring;
           final bool interactive = phase == PipPhase.active && !_isClosing;
 
-          return Positioned(
+          // 控件触控目标随窗口短边自适应
+          final double shortSide = min(dispWidth, dispHeight);
+          final double topControl = (shortSide * 0.38)
+              .clamp(28.0, 37.0)
+              .toDouble();
+          final double bottomControl = (shortSide - 2 - topControl - 4)
+              .clamp(40.0, 48.0)
+              .toDouble();
+
+          // AnimatedPositioned 与下方 AnimatedContainer 共用相同的
+          // duration/curve 条件:双击档位切换时位置与尺寸同步 250ms 过渡,
+          // 否则右边缘双击放大时"位置先瞬移、尺寸后长大"地抽搐
+          // (左边缘因 _left 钳制后仍为 0 不受影响,故仅右侧显现)。
+          // inTransition(收起/归位)、_instantResize(捏合/滚轮)与 screenSizeChanged
+          // (PiP 退场恢复整屏、转屏、桌面改窗)期间归零,避免跳变飞入。
+          final Duration layoutAnimDuration =
+              inTransition || _instantResize || screenSizeChanged
+              ? Duration.zero
+              : const Duration(milliseconds: 250);
+
+          return AnimatedPositioned(
+            duration: layoutAnimDuration,
+            curve: Curves.easeOutCubic,
             left: rect.left,
             top: rect.top,
             child: IgnorePointer(
@@ -778,7 +1030,11 @@ class _PipWidgetState extends State<PipWidget>
                     );
                     setState(() {
                       final factor = event.scrollDelta.dy < 0 ? 1.1 : 1 / 1.1;
-                      _applyScaleAroundCenter(_scale * factor, screenSize);
+                      final currentScale = _displayGeometry(screenSize).scale;
+                      _applyScaleAroundCenter(
+                        currentScale * factor,
+                        screenSize,
+                      );
                     });
                     PipWindowMemory.scale = _scale;
                     PipWindowMemory.position = Offset(_left!, _top!);
@@ -786,370 +1042,283 @@ class _PipWidgetState extends State<PipWidget>
                   }
                 },
                 child: MouseRegion(
-                  onEnter: _onHoverEnter,
-                  onExit: _onHoverExit,
-                  child: FadeTransition(
-                    opacity: _closeCtr.drive(Tween(begin: 1.0, end: 0.0)),
-                    child: ScaleTransition(
-                      scale: _closeCtr.drive(
-                        Tween(
-                          begin: 1.0,
-                          end: 0.85,
-                        ).chain(CurveTween(curve: Curves.easeOut)),
-                      ),
-                      /* Legacy Windows PiP controls retained in history; the animated implementation below supersedes them.
-                  ),
-                  if (_showControls) ...[
-                    Positioned.fill(
-                      child: Container(
-                        color: Colors.black.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    // 左上角关闭
-                    Positioned(
-                      top: 3,
-                      left: 4,
-                      child: GestureDetector(
-                        onTap: () {
-                          _hideTimer?.cancel();
-                          setState(() {
-                            _isClosing = true;
-                          });
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            widget.onClose();
-                          });
-                        },
-                        child: const Padding(
-                          padding: EdgeInsets.all(8.0),
-                          child: Icon(
-                            Icons.close,
-                            color: Colors.white,
-                            size: 21,
-                          ),
+                    onEnter: _onHoverEnter,
+                    onExit: _onHoverExit,
+                    child: FadeTransition(
+                      opacity: _closeCtr.drive(Tween(begin: 1.0, end: 0.0)),
+                      child: ScaleTransition(
+                        scale: _closeCtr.drive(
+                          Tween(
+                            begin: 1.0,
+                            end: 0.85,
+                          ).chain(CurveTween(curve: Curves.easeOut)),
                         ),
-                      ),
-                    ),
-                    // 右上角还原
-                    Positioned(
-                      top: 3,
-                      right: 4,
-                      child: GestureDetector(
-                        onTap: () {
-                          _hideTimer?.cancel();
-                          setState(() {
-                            _isClosing = true;
-                          });
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            widget.onTapToReturn();
-                          });
-                        },
-                        child: const Padding(
-                          padding: EdgeInsets.all(8.0),
-                          child: Icon(
-                            Icons.open_in_full,
-                            color: Colors.white,
-                            size: 19,
-                          ),
-                        ),
-                      ),
-                    ),
-                    // 底部控制栏
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 8,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          // 后退10秒
-                          GestureDetector(
-                            onTap: () {
-                              _resetHideTimer();
-                              final controller =
-                                  PipOverlayService.getSavedController<
-                                    VideoDetailController
-                                  >();
-                              final plController =
-                                  controller?.plPlayerController;
-                              if (plController != null) {
-                                final current = plController.position;
-                                plController.seekTo(
-                                  current - const Duration(seconds: 10),
-                                );
-                              }
-                            },
-                            child: const Icon(
-                              Icons.replay_10,
-                              color: Colors.white,
-                              size: 22,
-                            ),
-                          ),
-                          // 播放/暂停
-                          Obx(() {
-                            final controller =
-                                PipOverlayService.getSavedController<
-                                  VideoDetailController
-                                >();
-                            final plController = controller?.plPlayerController;
-                            final isPlaying =
-                                plController?.playerStatus ==
-                                PlayerStatus.playing;
-                            return GestureDetector(
-                              onTap: () {
-                                _resetHideTimer();
-                                if (isPlaying) {
-                                  plController?.pause();
-                                } else {
-                                  plController?.play();
-                                }
-                              },
-                              child: Icon(
-                                isPlaying ? Icons.pause : Icons.play_arrow,
-                                color: Colors.white,
-                                size: 30,
+                        child: AnimatedContainer(
+                          // 过渡中矩形逐帧由协调器插值给出;捏合/滚轮与窗口尺寸
+                          // 变化帧时长归零,仅双击档位切换保留 250ms 尺寸过渡
+                          duration: layoutAnimDuration,
+                          curve: Curves.easeOutCubic,
+                          width: rect.width,
+                          height: rect.height,
+                          decoration: BoxDecoration(
+                            color: Colors.black,
+                            borderRadius: BorderRadius.circular(radius),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.5),
+                                blurRadius: 10,
+                                spreadRadius: 2,
                               ),
-                            );
-                          }),
-                          // 前进10秒
-                          GestureDetector(
-                            onTap: () {
-                              _resetHideTimer();
-                              final controller =
-                                  PipOverlayService.getSavedController<
-                                    VideoDetailController
-                                  >();
-                              final plController =
-                                  controller?.plPlayerController;
-                              if (plController != null) {
-                                final current = plController.position;
-                                plController.seekTo(
-                                  current + const Duration(seconds: 10),
-                                );
-                              }
-                            },
-                            child: const Icon(
-                              Icons.forward_10,
-                              color: Colors.white,
-                              size: 22,
-                            ),
-*/
-                      child: AnimatedContainer(
-                        // 过渡中矩形逐帧由协调器插值给出;捏合/滚轮中尺寸须与
-                        // 位置同帧生效(见 _instantResize)。两者时长归零,
-                        // 仅双击档位切换保留 250ms 尺寸过渡
-                        duration: inTransition || _instantResize
-                            ? Duration.zero
-                            : const Duration(milliseconds: 250),
-                        curve: Curves.easeOutCubic,
-                        width: rect.width,
-                        height: rect.height,
-                        decoration: BoxDecoration(
-                          color: Colors.black,
-                          borderRadius: BorderRadius.circular(radius),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.5),
-                              blurRadius: 10,
-                              spreadRadius: 2,
-                            ),
-                          ],
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(radius),
-                          child: Stack(
-                            children: [
-                              Positioned.fill(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: _onTap,
-                                  onDoubleTap: _onDoubleTap,
-                                  // 仅视频区域处理小窗移动/缩放，避免与控制按钮竞争手势。
-                                  onScaleStart: (_) {
-                                    _hideTimer?.cancel();
-                                    _scaleStart = _scale;
-                                    _instantResize = true;
-                                  },
-                                  onScaleUpdate: (details) {
-                                    setState(() {
-                                      // 平移:单指拖动 / 双指整体移动(focalPointDelta)
-                                      _left =
-                                          _left! + details.focalPointDelta.dx;
-                                      _top = _top! + details.focalPointDelta.dy;
-                                      // 缩放:双指时 scale≠1;单指恒为 1,仅钳位置
-                                      if (details.scale != 1.0) {
-                                        _applyScaleAroundCenter(
-                                          _scaleStart * details.scale,
-                                          screenSize,
-                                        );
-                                      } else {
-                                        _clampPositionInScreen(screenSize);
-                                      }
-                                    });
-                                    PipWindowMemory.position = Offset(
-                                      _left!,
-                                      _top!,
-                                    );
-                                    PipWindowMemory.scale = _scale;
-                                  },
-                                  onScaleEnd: (_) {
-                                    setState(() => _instantResize = false);
-                                    if (_showControls) {
-                                      _startHideTimer();
-                                    }
-                                  },
-                                  child: AbsorbPointer(
-                                    child: widget.videoPlayerBuilder(
-                                      false,
-                                      rect.width,
-                                      rect.height,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              if (interactive && _showControls) ...[
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(radius),
+                            child: Stack(
+                              children: [
                                 Positioned.fill(
-                                  child: IgnorePointer(
-                                    child: Container(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.4,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: _onTap,
+                                    onDoubleTap: _onDoubleTap,
+                                    // 仅视频区域处理小窗移动/缩放，避免与控制按钮竞争手势。
+                                    onScaleStart: (_) {
+                                      _hideTimer?.cancel();
+                                      final current = _displayGeometry(
+                                        screenSize,
+                                      );
+                                      _scaleStart = current.scale;
+                                      _left = (_left ?? 0.0)
+                                          .clamp(
+                                            0.0,
+                                            max(
+                                              0.0,
+                                              screenSize.width - current.width,
+                                            ),
+                                          )
+                                          .toDouble();
+                                      _top = (_top ?? 0.0)
+                                          .clamp(
+                                            0.0,
+                                            max(
+                                              0.0,
+                                              screenSize.height -
+                                                  current.height,
+                                            ),
+                                          )
+                                          .toDouble();
+                                      _instantResize = true;
+                                    },
+                                    onScaleUpdate: (details) {
+                                      setState(() {
+                                        // 平移:单指拖动 / 双指整体移动(focalPointDelta)
+                                        _left = _left! + details.focalPointDelta.dx;
+                                        _top = _top! + details.focalPointDelta.dy;
+                                        // 缩放:双指时 scale≠1;单指恒为 1,仅钳位置
+                                        if (details.scale != 1.0) {
+                                          _applyScaleAroundCenter(
+                                            _scaleStart * details.scale,
+                                            screenSize,
+                                          );
+                                        } else {
+                                          final current = _displayGeometry(
+                                            screenSize,
+                                          );
+                                          _clampPositionInScreen(
+                                            screenSize,
+                                            current.width,
+                                            current.height,
+                                          );
+                                        }
+                                      });
+                                      PipWindowMemory.position =
+                                          Offset(_left!, _top!);
+                                      if (details.scale != 1.0) {
+                                        PipWindowMemory.scale = _scale;
+                                      }
+                                    },
+                                    onScaleEnd: (_) {
+                                      setState(() => _instantResize = false);
+                                      if (_showControls) {
+                                        _startHideTimer();
+                                      }
+                                    },
+                                    child: AbsorbPointer(
+                                      child: widget.videoPlayerBuilder(
+                                        false,
+                                        rect.width,
+                                        rect.height,
                                       ),
                                     ),
                                   ),
                                 ),
-                                // 左上角关闭：先播缩小淡出再 stopPip
-                                Positioned(
-                                  top: 3,
-                                  left: 4,
-                                  child: GestureDetector(
-                                    onTap: _beginClose,
-                                    child: const Padding(
-                                      padding: EdgeInsets.all(8.0),
-                                      child: Icon(
+                                if (interactive && _showControls) ...[
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: Container(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.4,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  // 左上角关闭：先播缩小淡出再 stopPip。
+                                  // 次要按钮触控目标仅比图标大一圈,
+                                  // 同系统 PiP 顶部按钮,降低误触
+                                  Positioned(
+                                    top: 2,
+                                    left: 4,
+                                    child: PipControlButton(
+                                      targetSize: topControl,
+                                      onTap: _beginClose,
+                                      icon: const Icon(
                                         Icons.close,
                                         color: Colors.white,
                                         size: 21,
                                       ),
                                     ),
                                   ),
-                                ),
-                                // 右上角还原：归位动画启动，窗口保持显示飞向页面
-                                Positioned(
-                                  top: 3,
-                                  right: 4,
-                                  child: GestureDetector(
-                                    onTap: () {
-                                      _hideTimer?.cancel();
-                                      widget.onTapToReturn();
-                                    },
-                                    child: const Padding(
-                                      padding: EdgeInsets.all(8.0),
-                                      child: Icon(
+                                  // 右上角还原：归位动画启动，窗口保持显示飞向页面。
+                                  // 次要按钮,触控目标仅比图标大一圈
+                                  Positioned(
+                                    top: 2,
+                                    right: 4,
+                                    child: PipControlButton(
+                                      targetSize: topControl,
+                                      onTap: () {
+                                        _hideTimer?.cancel();
+                                        widget.onTapToReturn();
+                                      },
+                                      icon: const Icon(
                                         Icons.open_in_full,
                                         color: Colors.white,
                                         size: 19,
                                       ),
                                     ),
                                   ),
-                                ),
-                                // 底部控制栏
-                                Positioned(
-                                  left: 0,
-                                  right: 0,
-                                  bottom: 8,
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceEvenly,
-                                    children: [
-                                      // 后退10秒
-                                      GestureDetector(
-                                        onTap: () {
-                                          _resetHideTimer();
-                                          final controller =
-                                              PipOverlayService.getSavedController<
-                                                VideoDetailController
-                                              >();
-                                          final plController =
-                                              controller?.plPlayerController;
-                                          if (plController != null) {
-                                            final current =
-                                                plController.position;
-                                            plController.seekTo(
-                                              current -
-                                                  const Duration(seconds: 10),
-                                            );
-                                          }
-                                        },
-                                        child: const Icon(
-                                          Icons.replay_10,
-                                          color: Colors.white,
-                                          size: 22,
-                                        ),
-                                      ),
-                                      // 播放/暂停
-                                      Obx(() {
-                                        final controller =
-                                            PipOverlayService.getSavedController<
-                                              VideoDetailController
-                                            >();
-                                        final plController =
-                                            controller?.plPlayerController;
-                                        final isPlaying =
-                                                  plController?.playerStatus ==
-                                            PlayerStatus.playing;
-                                        return GestureDetector(
-                                          onTap: () {
-                                            _resetHideTimer();
-                                            if (isPlaying) {
-                                              plController?.pause();
-                                            } else {
-                                              plController?.play();
-                                            }
-                                          },
-                                          child: Icon(
-                                            isPlaying
-                                                ? Icons.pause
-                                                : Icons.play_arrow,
-                                            color: Colors.white,
-                                            size: 30,
+                                  // 底部控制栏:主操作按钮触控目标自适应(正常档 48,
+                                  // 同系统 PiP 的 pip_action_size,图标居中四周留白;
+                                  // 窄窗收缩见 bottomControl),间距 8dp
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 4,
+                                    child: Row(
+                                      children: [
+                                        // 后退10秒
+                                        Expanded(
+                                          child: Center(
+                                            child: PipControlButton(
+                                              targetSize: bottomControl,
+                                              onTap: () {
+                                                _resetHideTimer();
+                                                final controller =
+                                                    PipOverlayService
+                                                        .getSavedController<
+                                                          VideoDetailController
+                                                        >();
+                                                final plController =
+                                                    controller
+                                                        ?.plPlayerController;
+                                                if (plController != null) {
+                                                  final current = plController.position;
+                                                  plController.seekTo(
+                                                    current -
+                                                        const Duration(
+                                                          seconds: 10,
+                                                        ),
+                                                  );
+                                                }
+                                              },
+                                              icon: const Icon(
+                                                Icons.replay_10,
+                                                color: Colors.white,
+                                                size: 22,
+                                              ),
+                                            ),
                                           ),
-                                        );
-                                      }),
-                                      // 前进10秒
-                                      GestureDetector(
-                                        onTap: () {
-                                          _resetHideTimer();
-                                          final controller =
-                                              PipOverlayService.getSavedController<
-                                                VideoDetailController
-                                              >();
-                                          final plController =
-                                              controller?.plPlayerController;
-                                          if (plController != null) {
-                                            final current =
-                                                plController.position;
-                                            plController.seekTo(
-                                              current +
-                                                  const Duration(seconds: 10),
-                                            );
-                                          }
-                                        },
-                                        child: const Icon(
-                                          Icons.forward_10,
-                                          color: Colors.white,
-                                          size: 22,
                                         ),
-                                      ),
-                                    ],
+                                        const SizedBox(width: 8),
+                                        // 播放/暂停
+                                        Expanded(
+                                          child: Center(
+                                            child: Obx(() {
+                                              final controller =
+                                                  PipOverlayService
+                                                      .getSavedController<
+                                                        VideoDetailController
+                                                      >();
+                                              final plController =
+                                                  controller
+                                                      ?.plPlayerController;
+                                              final isPlaying =
+                                                  plController?.playerStatus ==
+                                                      PlayerStatus.playing;
+                                              return PipControlButton(
+                                                targetSize: bottomControl,
+                                                onTap: () {
+                                                  _resetHideTimer();
+                                                  if (isPlaying) {
+                                                    plController?.pause();
+                                                  } else {
+                                                    plController?.play();
+                                                  }
+                                                },
+                                                icon: Icon(
+                                                  isPlaying
+                                                      ? Icons.pause
+                                                      : Icons.play_arrow,
+                                                  color: Colors.white,
+                                                  size: 30,
+                                                ),
+                                              );
+                                            }),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        // 前进10秒
+                                        Expanded(
+                                          child: Center(
+                                            child: PipControlButton(
+                                              targetSize: bottomControl,
+                                              onTap: () {
+                                                _resetHideTimer();
+                                                final controller =
+                                                    PipOverlayService
+                                                        .getSavedController<
+                                                          VideoDetailController
+                                                        >();
+                                                final plController =
+                                                    controller
+                                                        ?.plPlayerController;
+                                                if (plController != null) {
+                                                  final current = plController.position;
+                                                  plController.seekTo(
+                                                    current +
+                                                        const Duration(
+                                                          seconds: 10,
+                                                        ),
+                                                  );
+                                                }
+                                              },
+                                              icon: const Icon(
+                                                Icons.forward_10,
+                                                color: Colors.white,
+                                                size: 22,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
               ),
             ),
           );

@@ -1,10 +1,10 @@
+import 'package:PiliPlus/utils/accounts/account.dart';
 import 'dart:convert' show utf8;
 
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/sponsor_block_api.dart';
 import 'package:PiliPlus/models/common/sponsor_block/post_segment_model.dart';
-import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
 import 'package:PiliPlus/services/logger.dart';
@@ -64,7 +64,8 @@ abstract final class SponsorBlock {
     }
   }
 
-  static final options = Options(
+  static Options get options => Options(
+    extra: {'account': const NoAccount()},
     followRedirects: false,
     receiveTimeout: const Duration(seconds: 8),
     sendTimeout: const Duration(seconds: 8),
@@ -179,7 +180,7 @@ abstract final class SponsorBlock {
   static Future<LoadingState<void>> voteOnSponsorTime({
     required String uuid,
     int? type,
-    SegmentType? category,
+    String? category,
   }) async {
     assert((type == null) != (category == null));
     try {
@@ -189,11 +190,12 @@ abstract final class SponsorBlock {
           'token': Pref.communityToken,
           'UUID': uuid,
           if (type != null) 'type': type,
-          if (category != null) 'category': category.name,
+          if (category != null) 'category': category,
         },
         options: options,
       );
-      return res.statusCode == 200 ? const Success(null) : _error(res);
+      if (res.statusCode == 200) return const Success(null);
+      return _error(res);
     } catch (e) {
       return Error('社区投票失败：$e');
     }
@@ -206,7 +208,8 @@ abstract final class SponsorBlock {
         data: {'UUID': uuid},
         options: options,
       );
-      return res.statusCode == 200 ? const Success(null) : _error(res);
+      if (res.statusCode == 200) return const Success(null);
+      return _error(res);
     } catch (e) {
       return Error('记录社区片段观看失败：$e');
     }
@@ -270,7 +273,7 @@ abstract final class SponsorBlock {
               .map(
                 (item) => {
                   'segment': [item.segment.first, item.segment.second],
-                  'category': item.category.name,
+                  'category': item.wireCategory,
                   'actionType': item.actionType.name,
                 },
               )

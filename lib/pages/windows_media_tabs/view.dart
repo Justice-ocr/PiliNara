@@ -1,3 +1,4 @@
+import 'package:PiliPlus/pages/fans_medal/view.dart';
 import 'package:PiliPlus/pages/dlna/view.dart';
 import 'package:PiliPlus/pages/download/download/view.dart';
 import 'package:PiliPlus/pages/fav/view.dart';
@@ -68,7 +69,6 @@ import 'package:PiliPlus/pages/whisper/view.dart';
 import 'package:PiliPlus/pages/whisper_detail/view.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/services/windows_video_tab_service.dart';
-import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/windows_ui/components/windows_back_shortcut_listener.dart';
 import 'package:PiliPlus/windows_ui/components/windows_neo_command_palette.dart';
 import 'package:PiliPlus/windows_ui/components/windows_neo_media_meta.dart';
@@ -76,7 +76,6 @@ import 'package:PiliPlus/windows_ui/foundation/windows_neo_theme.dart';
 import 'package:PiliPlus/windows_ui/shell/windows_neo_shell.dart';
 import 'package:PiliPlus/windows_ui/motion/windows_neo_motion.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 class WindowsMediaTabsPage extends StatefulWidget {
@@ -402,6 +401,9 @@ class _WindowsMediaTabsPageState extends State<WindowsMediaTabsPage> {
           ),
           '/memberSearch' => MemberSearchPage(parameters: data?.parameters),
           '/editProfile' => const EditProfilePage(),
+          '/fansMedal' => FansMedalPage(
+            controllerTag: '$controllerScope:fansMedal',
+          ),
           '/spaceSetting' => SpaceSettingPage(
             controllerTag: '$controllerScope:spaceSetting',
           ),

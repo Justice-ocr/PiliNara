@@ -257,7 +257,7 @@ class _WindowsNeoPageHeaderCuePainter extends CustomPainter {
     switch (family) {
       case WindowsNeoThemeFamily.endfield:
         canvas
-          ..drawLine(const Offset(0, 0), Offset(0, size.height), accentPaint)
+          ..drawLine(Offset.zero, Offset(0, size.height), accentPaint)
           ..drawLine(
             Offset(42, size.height - 9),
             Offset(146, size.height - 9),

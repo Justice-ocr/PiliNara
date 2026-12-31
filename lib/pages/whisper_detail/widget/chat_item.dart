@@ -15,6 +15,7 @@ import 'package:PiliPlus/grpc/bilibili/im/type.pb.dart' show Msg, MsgType;
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/services/windows_video_tab_service.dart';
+import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
@@ -263,12 +264,9 @@ class ChatItem extends StatelessWidget {
   Widget msgTypeArticleCard_12(dynamic content, Color textColor) {
     return GestureDetector(
       behavior: .opaque,
-      onTap: () => PageUtils.toDupNamed(
-        '/articlePage',
-        parameters: {
-          'id': '${content['rid']}',
-          'type': "read",
-        },
+      onTap: () => ArticlePage.toArticlePage(
+        id: content['rid'].toString(),
+        type: .read,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -566,12 +564,9 @@ class ChatItem extends StatelessWidget {
       // article
       case 6:
         type = '专栏';
-        onTap = () => PageUtils.toDupNamed(
-          '/articlePage',
-          parameters: {
-            'id': '${content['id']}',
-            'type': 'read',
-          },
+        onTap = () => ArticlePage.toArticlePage(
+          id: content['id'].toString(),
+          type: .read,
         );
         break;
 

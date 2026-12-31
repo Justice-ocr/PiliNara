@@ -1179,22 +1179,23 @@ class _WindowsNeoMediaStagePainter extends _WindowsNeoStagePainter {
         }
       case WindowsNeoThemeFamily.popucom:
         final offset = (index % 3) * 14.0;
-        canvas.drawCircle(
-          Offset(size.width - 34 - offset, 32),
-          18,
-          Paint()
-            ..color = alphaAccent
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2,
-        );
-        canvas.drawCircle(
-          Offset(size.width - 76 + offset, 52),
-          9,
-          Paint()
-            ..color = alphaSecondary
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2,
-        );
+        canvas
+          ..drawCircle(
+            Offset(size.width - 34 - offset, 32),
+            18,
+            Paint()
+              ..color = alphaAccent
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.2,
+          )
+          ..drawCircle(
+            Offset(size.width - 76 + offset, 52),
+            9,
+            Paint()
+              ..color = alphaSecondary
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.2,
+          );
       case WindowsNeoThemeFamily.corporate:
         final paint = Paint()
           ..color = alphaAccent

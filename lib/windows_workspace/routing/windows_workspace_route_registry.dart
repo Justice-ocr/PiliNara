@@ -1,3 +1,4 @@
+import 'package:PiliPlus/pages/fans_medal/view.dart';
 import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/audio/view.dart';
 import 'package:PiliPlus/pages/article_list/view.dart';
@@ -60,7 +61,7 @@ import 'package:PiliPlus/pages/subscription_detail/view.dart';
 import 'package:PiliPlus/pages/webview/view.dart';
 import 'package:PiliPlus/pages/whisper/view.dart';
 import 'package:PiliPlus/pages/whisper_detail/view.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 enum WindowsWorkspaceRouteKind { nested, toolTab }
@@ -156,6 +157,11 @@ abstract final class WindowsWorkspaceRouteRegistry {
           path: '/editProfile',
           kind: WindowsWorkspaceRouteKind.nested,
           pageBuilder: EditProfilePage.new,
+        ),
+        const WindowsWorkspaceRouteDefinition(
+          path: '/fansMedal',
+          kind: WindowsWorkspaceRouteKind.nested,
+          pageBuilder: FansMedalPage.new,
         ),
         const WindowsWorkspaceRouteDefinition(
           path: '/spaceSetting',

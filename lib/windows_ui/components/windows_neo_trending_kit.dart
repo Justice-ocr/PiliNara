@@ -1,5 +1,3 @@
-import 'dart:ui' show FontFeature;
-
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models_new/search/search_trending/data.dart';
@@ -35,9 +33,9 @@ abstract final class WindowsNeoSearchHistoryStore {
     } catch (_) {}
     if (!shouldRecord) return;
 
-    final list = load();
-    list.remove(trimmed);
-    list.insert(0, trimmed);
+    final list = load()
+      ..remove(trimmed)
+      ..insert(0, trimmed);
     if (list.length > 40) {
       list.removeRange(40, list.length);
     }

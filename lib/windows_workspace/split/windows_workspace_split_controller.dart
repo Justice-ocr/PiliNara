@@ -3,13 +3,13 @@ import 'package:PiliPlus/windows_workspace/state/windows_workspace_tab_state.dar
 
 class WindowsWorkspaceSplitController {
   WindowsWorkspaceSplitController({
-    required WindowsWorkspaceTabState state,
+    required this._state,
     required this.maxSplitTabs,
     required this.onSyncPresentation,
     required this.onRememberActive,
     required this.onEnsureTabAudible,
     required this.setMuted,
-  }) : _state = state;
+  });
 
   final WindowsWorkspaceTabState _state;
   final int maxSplitTabs;

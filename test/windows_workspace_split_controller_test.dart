@@ -32,9 +32,8 @@ void main() {
     final state = WindowsWorkspaceTabState()
       ..tabs.addAll(['a', 'b', 'c', 'd', 'e'].map(tab))
       ..activeId.value = 'a';
-    final split = controller(state);
-
-    split.beginSelection(enabled: true, ensureHomeTab: () {});
+    final split = controller(state)
+      ..beginSelection(enabled: true, ensureHomeTab: () {});
     for (final id in ['b', 'c', 'd', 'e']) {
       split.toggleDraft(id);
     }

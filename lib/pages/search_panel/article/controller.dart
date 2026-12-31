@@ -3,11 +3,10 @@ import 'dart:math';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/search/article_search_type.dart';
 import 'package:PiliPlus/models/search/result.dart';
+import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/pages/search_panel/controller.dart';
 import 'package:PiliPlus/utils/recommend_filter.dart';
-import 'package:PiliPlus/utils/extension/context_ext.dart';
-import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
@@ -32,15 +31,9 @@ class SearchArticleController
       caseSensitive: false,
     ).matchAsPrefix(keyword)?.group(2);
     if (cvid != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        PageUtils.toDupNamed(
-          '/articlePage',
-          parameters: {
-            'id': cvid,
-            'type': 'read',
-          },
-        );
-      });
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => ArticlePage.toArticlePage(id: cvid, type: .read),
+      );
     }
   }
 
@@ -71,7 +64,7 @@ class SearchArticleController
       useSafeArea: true,
       isScrollControlled: true,
       constraints: BoxConstraints(
-        maxWidth: min(640, context.mediaQueryShortestSide),
+        maxWidth: min(640, MediaQuery.shortestSideOf(context)),
       ),
       builder: (context) => StatefulBuilder(
         builder: (context, setState) {

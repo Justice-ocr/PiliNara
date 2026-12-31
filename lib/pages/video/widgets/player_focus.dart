@@ -109,6 +109,7 @@ class PlayerFocus extends StatelessWidget {
   }
 
   bool _handleKey(BuildContext context, KeyEvent event) {
+    if (plPlayerController.editingFullscreenLayout) return false;
     final key = event.logicalKey;
 
     final isKeyQ = key == LogicalKeyboardKey.keyQ;
@@ -146,6 +147,8 @@ class PlayerFocus extends StatelessWidget {
         if (event is KeyDownEvent) {
           if (hasPlayer) {
             plPlayerController
+              ..hidePreviewIfNeeded()
+              ..seekPosition.value = plPlayerController.position.inSeconds
               ..longPressTimer?.cancel()
               ..longPressTimer = Timer.periodic(
                 const Duration(milliseconds: 200),

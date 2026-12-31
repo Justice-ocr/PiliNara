@@ -69,7 +69,6 @@ abstract final class WindowsVideoTabService {
   static final List<WindowsWorkspaceTab> _closedTabs = _state.closedTabs;
 
   static bool get _hostMounted => _runtime.hostMounted;
-  static set _hostMounted(bool value) => _runtime.hostMounted = value;
 
   static Map? get currentArguments => _state.currentArguments;
   static set currentArguments(Map? value) => _state.currentArguments = value;
@@ -537,8 +536,9 @@ abstract final class WindowsVideoTabService {
     if (isSplitActive && audibleTabIds.isEmpty) {
       final fallbackAudioId = activeId.value;
       if (fallbackAudioId != null && splitTabIds.contains(fallbackAudioId)) {
-        audibleTabIds.add(fallbackAudioId);
-        audibleTabIds.refresh();
+        audibleTabIds
+          ..add(fallbackAudioId)
+          ..refresh();
         _syncPresentation();
       }
     }

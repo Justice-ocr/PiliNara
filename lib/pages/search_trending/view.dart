@@ -11,7 +11,6 @@ import 'package:PiliPlus/models_new/search/search_trending/list.dart';
 import 'package:PiliPlus/pages/search_trending/controller.dart';
 import 'package:PiliPlus/services/windows_video_tab_service.dart';
 import 'package:PiliPlus/utils/color_utils.dart';
-import 'package:PiliPlus/utils/extension/context_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
@@ -63,7 +62,7 @@ class _SearchTrendingPageState extends State<SearchTrendingPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final padding = MediaQuery.viewPaddingOf(context);
-    final size = context.mediaQuerySize;
+    final size = MediaQuery.sizeOf(context);
     final maxWidth = size.width - padding.horizontal;
     final isWindowsNeo = WindowsVideoTabService.enabled;
     if (isWindowsNeo) {

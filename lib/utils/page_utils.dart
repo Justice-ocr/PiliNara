@@ -13,6 +13,7 @@ import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/episode.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
+import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/common/publish/publish_route.dart';
 import 'package:PiliPlus/pages/contact/view.dart';
@@ -21,8 +22,6 @@ import 'package:PiliPlus/pages/share/view.dart';
 import 'package:PiliPlus/services/windows_video_tab_service.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
-import 'package:PiliPlus/utils/extension/context_ext.dart';
-import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/global_data.dart';
@@ -67,8 +66,8 @@ abstract final class PageUtils {
       WindowsVideoTabService.upsert(
         {
           'keyword': keyword,
-          if (tag != null) 'tag': tag,
-          if (initIndex != null) 'initIndex': initIndex,
+          'tag': ?tag,
+          'initIndex': ?initIndex,
           'fromSearch': fromSearch,
         },
         type: WindowsWorkspaceTabType.search,
@@ -76,9 +75,9 @@ abstract final class PageUtils {
       await WindowsVideoTabService.showHost();
       return null;
     }
-    final parameters = {'keyword': keyword, if (tag != null) 'tag': tag};
+    final parameters = {'keyword': keyword, 'tag': ?tag};
     final arguments = {
-      if (initIndex != null) 'initIndex': initIndex,
+      'initIndex': ?initIndex,
       'fromSearch': fromSearch,
     };
     if (off) {
@@ -141,7 +140,7 @@ abstract final class PageUtils {
         {
           'tabRoute': route,
           'title': title ?? workspaceRoute?.defaultTitle ?? '工具',
-          if (arguments != null) 'workspaceArguments': arguments,
+          'workspaceArguments': ?arguments,
         },
         type: WindowsWorkspaceTabType.tool,
         off: off,
@@ -261,16 +260,11 @@ abstract final class PageUtils {
     SmartDialog.dismiss();
     if (res case Success(:final response)) {
       if (response.basic?.commentType == 12) {
-        toDupNamed(
-          '/articlePage',
-          parameters: {
-            'id': id!,
-            'type': 'opus',
-          },
-          arguments: {
-            rootRpIdKey: ?rootRpId,
-            secondRpIdKey: ?secondRpId,
-          },
+        ArticlePage.toArticlePage(
+          id: id!,
+          type: .opus,
+          rootRpId: rootRpId,
+          secondRpId: secondRpId,
           off: off,
         );
       } else {
@@ -298,11 +292,11 @@ abstract final class PageUtils {
       useSafeArea: true,
       isScrollControlled: true,
       constraints: BoxConstraints(
-        maxWidth: min(640, context.mediaQueryShortestSide),
+        maxWidth: min(640, MediaQuery.shortestSideOf(context)),
       ),
       builder: (BuildContext context) {
         final maxChildSize =
-            PlatformUtils.isMobile && !context.mediaQuerySize.isPortrait
+            PlatformUtils.isMobile && !MediaQuery.isPortraitOf(context)
             ? 1.0
             : 0.7;
         return DraggableScrollableSheet(
@@ -374,13 +368,10 @@ abstract final class PageUtils {
 
     void push() {
       if (item.basic?.commentType == 12) {
-        toDupNamed(
-          '/articlePage',
-          parameters: {
-            'id': item.idStr,
-            'type': 'opus',
-            if (viewComment) 'viewComment': '',
-          },
+        ArticlePage.toArticlePage(
+          id: item.idStr,
+          type: .opus,
+          viewComment: viewComment,
         );
       } else {
         if (WindowsVideoTabService.enabled &&
@@ -393,7 +384,7 @@ abstract final class PageUtils {
               'title': author == null || author.isEmpty
                   ? '动态详情'
                   : '$author · 动态',
-              if (onUpdate != null) 'onUpdate': onUpdate,
+              'onUpdate': ?onUpdate,
               'mediaTabType': WindowsMediaTabType.dynamic.name,
             },
             type: WindowsMediaTabType.dynamic,
@@ -404,7 +395,7 @@ abstract final class PageUtils {
           '/dynamicDetail',
           arguments: {
             'item': item,
-            if (onUpdate != null) 'onUpdate': onUpdate,
+            'onUpdate': ?onUpdate,
             if (viewComment) 'viewComment': true,
           },
         );
@@ -438,7 +429,7 @@ abstract final class PageUtils {
             }
           }
           // redirectUrl from jumpUrl
-          if (await UrlUtils.parseRedirectUrl(archive.jumpUrl.http2https, false)
+          if (await UrlUtils.parseRedirectUrl(archive.jumpUrl.http2https)
               case final redirectUrl?) {
             if (viewPgcFromUri(redirectUrl)) {
               return;
@@ -467,13 +458,10 @@ abstract final class PageUtils {
 
       /// 专栏文章查看
       case 'DYNAMIC_TYPE_ARTICLE':
-        toDupNamed(
-          '/articlePage',
-          parameters: {
-            'id': item.idStr,
-            'type': 'opus',
-            if (viewComment) 'viewComment': '',
-          },
+        ArticlePage.toArticlePage(
+          id: item.idStr,
+          type: .opus,
+          viewComment: viewComment,
         );
         break;
 
@@ -660,7 +648,7 @@ abstract final class PageUtils {
     return Get.key.currentState!.push(
       PublishRoute(
         pageBuilder: (context, animation, secondaryAnimation) {
-          final isPortrait = context.isPortrait;
+          final isPortrait = MediaQuery.isPortraitOf(context);
           return SafeArea(
             child: CustomFractionallySizedBox(
               maxWidth: maxWidth,
@@ -676,7 +664,7 @@ abstract final class PageUtils {
         },
         transitionDuration: const Duration(milliseconds: 350),
         transitionBuilder: (context, animation, secondaryAnimation, child) {
-          final begin = context.isPortrait
+          final begin = MediaQuery.isPortraitOf(context)
               ? const Offset(0.0, 1.0)
               : const Offset(1.0, 0.0);
           return SlideTransition(

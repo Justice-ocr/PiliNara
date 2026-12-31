@@ -245,13 +245,13 @@ class _WindowsNeoCommandPaletteState extends State<WindowsNeoCommandPalette> {
           title: '实时热搜榜',
         ),
       ),
-      _PaletteAction(
+      const _PaletteAction(
         icon: Icons.manage_search_rounded,
         title: '打开完整搜索页（搜索发现与历史管理）',
         subtitle: '支持搜索历史导入导出与搜索发现词',
         badge: '搜索页',
         keywords: 'search 搜索 发现 历史',
-        onRun: () => PageUtils.toSearch(),
+        onRun: PageUtils.toSearch,
       ),
       _PaletteAction(
         icon: Icons.brightness_6_outlined,
@@ -838,7 +838,7 @@ class _WindowsNeoCommandPaletteState extends State<WindowsNeoCommandPalette> {
               const Spacer(),
               InkWell(
                 borderRadius: tokens.actionRadius,
-                onTap: () => _closeAndRun(() => PageUtils.toSearch()),
+                onTap: () => _closeAndRun(PageUtils.toSearch),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 6,

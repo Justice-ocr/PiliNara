@@ -9,9 +9,11 @@ import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
 import 'package:PiliPlus/pages/setting/slide_color_picker.dart';
 import 'package:PiliPlus/services/windows_video_tab_service.dart';
+import 'package:PiliPlus/pages/sponsor_block/widgets/server_select_dialog.dart';
 import 'package:PiliPlus/utils/accounts/account_manager/account_mgr.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/sponsor_block_server_store.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -50,6 +52,11 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
     super.initState();
     _checkServerStatus();
     _getUserInfo();
+    SponsorBlockServerStore.load().then((_) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
   }
 
   @override
@@ -295,76 +302,50 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
     TextStyle subTitleStyle,
   ) => Builder(
     builder: (context) {
+      final serverInfo =
+          SponsorBlockServerStore.findByUrl(_blockServer) ??
+          SponsorBlockServerStore.findByUrl(
+            _blockServer.replaceFirst(RegExp(r'/community$'), ''),
+          );
+      final subtitleText = serverInfo == null
+          ? _blockServer
+          : '${serverInfo.title}（${serverInfo.metaSummary}）\n$_blockServer';
       return ListTile(
         dense: true,
-        onTap: () {
-          _textController.text = _blockServer;
-          showDialog(
+        onTap: () async {
+          final result = await showDialog<SponsorBlockServerResult>(
             context: context,
-            builder: (_) => AlertDialog(
-              title: Text('服务器地址', style: titleStyle),
-              content: TextFormField(
-                keyboardType: TextInputType.url,
-                controller: _textController,
-                autofocus: true,
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Get.back();
-                    _blockServer = HttpString.sponsorBlockBaseUrl;
-                    setting.put(SettingBoxKey.blockServer, _blockServer);
-                    AccountManager.blockServer = _blockServer;
-                    _checkServerStatus();
-                    _getUserInfo();
-                    (context as Element).markNeedsBuild();
-                  },
-                  child: const Text('重置'),
-                ),
-                TextButton(
-                  onPressed: Get.back,
-                  child: Text(
-                    '取消',
-                    style: TextStyle(
-                      color: theme.colorScheme.outline,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () {
-                    final candidate = _textController.text.trim();
-                    final uri = Uri.tryParse(candidate);
-                    if (uri == null ||
-                        uri.scheme != 'https' ||
-                        !uri.hasAuthority ||
-                        uri.userInfo.isNotEmpty ||
-                        uri.query.isNotEmpty ||
-                        uri.fragment.isNotEmpty) {
-                      SmartDialog.showToast('请输入有效的 HTTPS 社区服务器地址');
-                      return;
-                    }
-                    Get.back();
-                    setting.put(SettingBoxKey.blockServer, candidate);
-                    _blockServer = Pref.blockServer;
-                    AccountManager.blockServer = _blockServer;
-                    _serverStatus.value = null;
-                    _userInfo.value = LoadingState<UserInfo>.loading();
-                    _checkServerStatus();
-                    _getUserInfo();
-                    (context as Element).markNeedsBuild();
-                  },
-                  child: const Text('确定'),
-                ),
-              ],
-            ),
+            builder: (_) =>
+                SponsorBlockServerDialog(currentServer: _blockServer),
           );
+          if (result == null || !context.mounted) {
+            return;
+          }
+          switch (result) {
+            case SponsorBlockServerReset():
+              _blockServer = HttpString.communityBlockBaseUrl;
+              await setting.delete(SettingBoxKey.blockServer);
+            case SponsorBlockServerSelected(:final url):
+              _blockServer = url;
+              await setting.put(SettingBoxKey.blockServer, _blockServer);
+          }
+          _blockServer = Pref.blockServer;
+          _userId = Pref.communityToken;
+          AccountManager.blockServer = _blockServer;
+          _serverStatus.value = null;
+          _userInfo.value = LoadingState.loading();
+          _checkServerStatus();
+          _getUserInfo();
+          if (context.mounted) {
+            (context as Element).markNeedsBuild();
+          }
         },
         title: Text(
           '服务器地址',
           style: titleStyle,
         ),
         subtitle: Text(
-          _blockServer,
+          subtitleText,
           style: subTitleStyle,
         ),
       );
@@ -621,14 +602,17 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                         (btnContext as Element).markNeedsBuild();
                       }
                     },
-                    itemBuilder: (context) => SkipType.values
-                        .map(
-                          (item) => PopupMenuItem<SkipType>(
-                            value: item,
-                            child: Text(item.label),
-                          ),
-                        )
-                        .toList(),
+                    itemBuilder: (context) =>
+                        (item.first.isFullVideoOnly
+                                ? const [SkipType.showOnly, SkipType.disable]
+                                : SkipType.values)
+                            .map(
+                              (item) => PopupMenuItem<SkipType>(
+                                value: item,
+                                child: Text(item.label),
+                              ),
+                            )
+                            .toList(),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Text.rich(

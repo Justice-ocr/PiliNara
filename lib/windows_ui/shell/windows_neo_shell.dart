@@ -413,7 +413,9 @@ class _WindowsNeoTitleBar extends StatelessWidget {
                         ),
                       ),
                       Expanded(
-                        child: DragToMoveArea(child: SizedBox.expand()),
+                        child: DragToMoveArea(
+                          child: SizedBox(height: constraints.maxHeight, width: double.infinity),
+                        ),
                       ),
                     ],
                   );
@@ -1257,6 +1259,7 @@ class _WindowsNeoSidebarPanel extends StatelessWidget {
       WindowsNeoSidebarArtwork.studioPanel => _WindowsNeoCorporateStage(
         tokens: tokens,
       ),
+      WindowsNeoSidebarArtwork.suppliedStage => const _WindowsNeoArkStage(),
       _ => const SizedBox.shrink(),
     };
   }

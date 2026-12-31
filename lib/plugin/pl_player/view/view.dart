@@ -13,6 +13,7 @@ import 'package:PiliPlus/common/widgets/flutter/popup_menu.dart';
 import 'package:PiliPlus/common/widgets/gesture/immediate_tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/gesture/mouse_interactive_viewer.dart';
 import 'package:PiliPlus/common/widgets/gesture/player_gesture_recognizer.dart';
+import 'package:PiliPlus/common/widgets/gesture/two_finger_double_tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/player_bar.dart';
@@ -43,6 +44,7 @@ import 'package:PiliPlus/plugin/pl_player/models/bottom_control_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/double_tap_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
+import 'package:PiliPlus/plugin/pl_player/models/fullscreen_layout.dart';
 import 'package:PiliPlus/plugin/pl_player/models/gesture_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/speed_lock_hint.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
@@ -60,7 +62,6 @@ import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
-import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/mobile_observer.dart';
@@ -210,6 +211,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   }
 
   StreamSubscription? _controlsListener;
+  StreamSubscription? _layoutListener;
   void _onControlChanged(bool val) {
     final visible = val && !plPlayerController.controlsLock.value;
     if (!visible && Platform.isWindows) {
@@ -275,6 +277,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     _controlsListener = plPlayerController.showControls.listen(
       _onControlChanged,
     );
+    _layoutListener = plPlayerController.fullscreenLayout.listen((_) {
+      if (mounted) setState(() {});
+    });
 
     _transformationController = TransformationController()
       ..addListener(_onTransformChanged);
@@ -364,8 +369,17 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       _tapGestureRecognizer = ImmediateTapGestureRecognizer(onTapUp: _onTapUp);
     }
 
+    if (plPlayerController.enableTwoFingerDoubleTapDm) {
+      _twoFingerDoubleTapRecognizer = TwoFingerDoubleTapGestureRecognizer(
+        debugOwner: this,
+        onTwoFingerDoubleTap: _onTwoFingerDoubleTap,
+      );
+    }
+
     _doubleTapGestureRecognizer = DoubleTapGestureRecognizer()
-      ..onDoubleTapDown = _onDoubleTapDown;
+      ..onDoubleTapDown = _onDoubleTapDown
+      ..onDoubleTap = _onDoubleTap
+      ..onDoubleTapCancel = () => _pendingMouseDoubleTapFullScreen = null;
 
     _scaleGestureRecognizer = PlayerScaleGestureRecognizer(
       debugOwner: this,
@@ -437,17 +451,20 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
   @override
   void dispose() {
+    _pendingMouseDoubleTapFullScreen = null;
     _pendingTouchFullScreenToggle = null;
     _activeTouchPointers.clear();
     removeObserverMobile(this);
     _danmakuListener?.cancel();
     _tapGestureRecognizer.dispose();
+    _twoFingerDoubleTapRecognizer?.dispose();
     _longPressRecognizer?.dispose();
     _doubleTapGestureRecognizer.dispose();
     _scaleGestureRecognizer.dispose();
     _brightnessListener?.cancel();
     _resetSubPaddingIfNeeded();
     _controlsListener?.cancel();
+    _layoutListener?.cancel();
     _animationController.dispose();
     _disposeDanmakuMask();
     _transformationController
@@ -914,23 +931,19 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
       BottomControlType.qa => Obx(
         () {
-          final VideoQuality? currentVideoQa =
-              videoDetailController.currentVideoQa.value;
-          if (currentVideoQa == null) {
-            return const SizedBox.shrink();
-          }
-          final PlayUrlModel videoInfo = videoDetailController.data;
-          if (videoInfo.dash == null) {
-            return const SizedBox.shrink();
-          }
-          final videoFormat = videoInfo.supportFormats!;
-          final availableQa = videoInfo.dash!.video!.availableVideoQualities;
+          final currentVideoQa = videoDetailController.currentVideoQa.value;
+          if (currentVideoQa == null) return const SizedBox.shrink();
           return StaticPopupMenuButton<int>(
             tooltip: '画质',
             requestFocus: false,
             initialValue: currentVideoQa.code,
             color: Colors.black.withValues(alpha: 0.8),
             itemBuilder: (context) {
+              final videoInfo = videoDetailController.data;
+              if (videoInfo.dash == null) return const [];
+              final videoFormat = videoInfo.supportFormats!;
+              final availableQa =
+                  videoInfo.dash!.video!.availableVideoQualities;
               return List.generate(
                 videoFormat.length,
                 (index) {
@@ -1007,9 +1020,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
     final flag =
         isFullScreen || plPlayerController.isDesktopPip || maxWidth >= 500;
-    final List<BottomControlType> userSpecifyItemRight = [
+    List<BottomControlType> userSpecifyItemRight = [
       if (plPlayerController.showViewPoints) .viewPoints,
-      if (isNotFileSource && plPlayerController.showDmChart) .dmChart,
+      if (plPlayerController.showDmChart) .dmChart,
       if (plPlayerController.isAnim) .superResolution,
       if (isNotFileSource && anySeason) .episode,
       if (flag) .fit,
@@ -1019,6 +1032,17 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       if (isNotFileSource && flag) .qa,
       if (!plPlayerController.isDesktopPip) .fullscreen,
     ];
+    if (plPlayerController.usesFullscreenLayout) {
+      final layout = plPlayerController.fullscreenLayout.value;
+      final available = userSpecifyItemRight.toSet();
+      userSpecifyItemRight = [
+        for (final item in layout.items(PlayerLayoutRegion.bottom))
+          if (layout.shows(item))
+            if (BottomControlType.values.byName(item.name) case final control)
+              if (available.contains(control)) control,
+        .fullscreen,
+      ];
+    }
     return PlayerBar(
       left: Row(
         mainAxisSize: .min,
@@ -1142,8 +1166,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   }
 
   void _onPanStart(ScaleStartDetails details) {
-    _isDesktopTouchPan = PlatformUtils.isDesktop &&
-        details.kind == ui.PointerDeviceKind.touch;
+    _isDesktopTouchPan =
+        PlatformUtils.isDesktop && details.kind == ui.PointerDeviceKind.touch;
     _pendingTouchFullScreenToggle = null;
     _gestureType = null;
     _initialFocalPoint = details.localFocalPoint;
@@ -1223,10 +1247,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       if (details.localFocalPoint.dy <= height &&
           (details.localFocalPoint.dx >= maxWidth * 0.875 ||
               details.localFocalPoint.dx <= maxWidth * 0.125)) {
-        plPlayerController.cancelSeek = true;
-        plPlayerController.showPreview.value = false;
         if (plPlayerController.hasToast != true) {
-          plPlayerController.hasToast = true;
+          plPlayerController
+            ..cancelSeek = true
+            ..hasToast = true
+            ..hidePreviewIfNeeded();
           SmartDialog.showAttach(
             targetContext: context,
             alignment: .center,
@@ -1318,7 +1343,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           );
           // 音量增强：触达 1.0 时提示再次滑动才能突破
           if (volumeRaw > 1.0 &&
-              !plPlayerController.volumeBoostUnlocked &&
+              !plPlayerController.isVolumeBoostUnlocked &&
               Pref.enableAppVolume &&
               Pref.enableVolumeBoost) {
             SmartDialog.showToast('再次滑动以突破 100%');
@@ -1341,7 +1366,6 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       } else {
         plPlayerController.seekTo(
           plPlayerController.sliderPosition,
-          isSeek: false,
         );
       }
       plPlayerController.onChangedSliderEnd();
@@ -1411,13 +1435,40 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     }
   }
 
+  bool? _pendingMouseDoubleTapFullScreen;
+
   void _onDoubleTapDown(TapDownDetails details) {
+    _pendingMouseDoubleTapFullScreen = null;
     switch (details.kind) {
       case ui.PointerDeviceKind.mouse when PlatformUtils.isDesktop:
-        plPlayerController.triggerFullScreen(status: !isFullScreen);
+        if (Platform.isMacOS) {
+          _pendingMouseDoubleTapFullScreen = !isFullScreen;
+        } else {
+          plPlayerController.triggerFullScreen(status: !isFullScreen);
+        }
       default:
         onDoubleTapDownMobile(details);
     }
+  }
+
+  void _onDoubleTap() {
+    final target = _pendingMouseDoubleTapFullScreen;
+    _pendingMouseDoubleTapFullScreen = null;
+    if (target == null) return;
+
+    // macOS 全屏过渡可能丢失鼠标 Up，等双击确认及本次指针路由结束后再切换。
+    scheduleMicrotask(() {
+      if (mounted &&
+          !plPlayerController.controlsLock.value &&
+          isFullScreen != target) {
+        plPlayerController.triggerFullScreen(status: target);
+      }
+    });
+  }
+
+  void _onTwoFingerDoubleTap() {
+    if (plPlayerController.controlsLock.value) return;
+    plPlayerController.toggleDanmaku(showToast: true);
   }
 
   /// 淡出动画期间冻结的锁定提示内容（图标 + 文案）
@@ -1438,6 +1489,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         ..onLongPressCancel = (() =>
             plPlayerController.setLongPressStatus(false, isCancel: true));
   late final ImmediateTapGestureRecognizer _tapGestureRecognizer;
+  TwoFingerDoubleTapGestureRecognizer? _twoFingerDoubleTapRecognizer;
   late final DoubleTapGestureRecognizer _doubleTapGestureRecognizer;
   late final PlayerScaleGestureRecognizer _scaleGestureRecognizer;
 
@@ -1461,7 +1513,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
   final Set<int> _activeTouchPointers = {};
   bool _isDesktopTouchPan = false;
-  ({int pointer, bool target, bool wasFullScreen})? _pendingTouchFullScreenToggle;
+  ({int pointer, bool target, bool wasFullScreen})?
+  _pendingTouchFullScreenToggle;
 
   void _onPointerDown(PointerDownEvent event) {
     if (PlatformUtils.isDesktop && event.kind == ui.PointerDeviceKind.touch) {
@@ -1479,6 +1532,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
     final controlsUnlock = !plPlayerController.controlsLock.value;
     if (PlatformUtils.isMobile) {
+      if (controlsUnlock) {
+        _twoFingerDoubleTapRecognizer?.addPointer(event);
+      }
       _tapGestureRecognizer.addPointer(event);
       if (controlsUnlock) {
         if (!plPlayerController.isLive) {
@@ -1597,7 +1653,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           );
           // 音量增强：触达 1.0 时提示再次滑动才能突破
           if (volumeRaw > 1.0 &&
-              !plPlayerController.volumeBoostUnlocked &&
+              !plPlayerController.isVolumeBoostUnlocked &&
               Pref.enableAppVolume &&
               Pref.enableVolumeBoost) {
             SmartDialog.showToast('再次滑动以突破 100%');
@@ -1618,7 +1674,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     plPlayerController.showPreview.value = false;
     if (plPlayerController.isSliderMoving.value) {
       plPlayerController
-        ..seekTo(plPlayerController.sliderPosition, isSeek: false)
+        ..seekTo(plPlayerController.sliderPosition)
         ..onChangedSliderEnd();
     }
     _gestureType = null;
@@ -1636,11 +1692,99 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     }
   }
 
+  Widget _buildLockBtn() {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Color(0x45000000),
+        borderRadius: BorderRadius.all(Radius.circular(8)),
+      ),
+      child: Obx(() {
+        final controlsLock = plPlayerController.controlsLock.value;
+        return ComBtn(
+          tooltip: controlsLock ? '解锁' : '锁定',
+          icon: controlsLock
+              ? const Icon(
+                  FontAwesomeIcons.lock,
+                  size: 15,
+                  color: Colors.white,
+                )
+              : const Icon(
+                  FontAwesomeIcons.lockOpen,
+                  size: 15,
+                  color: Colors.white,
+                ),
+          onTap: () => plPlayerController.onLockControl(!controlsLock),
+        );
+      }),
+    );
+  }
+
+  Widget _buildScreenshotBtn() {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Color(0x45000000),
+        borderRadius: BorderRadius.all(Radius.circular(8)),
+      ),
+      child: ComBtn(
+        tooltip: '截图',
+        icon: const Icon(
+          Icons.photo_camera,
+          size: 20,
+          color: Colors.white,
+        ),
+        onLongPress:
+            (Platform.isAndroid || kDebugMode) && !plPlayerController.isLive
+            ? screenshotWebp
+            : null,
+        onTap: plPlayerController.takeScreenshot,
+      ),
+    );
+  }
+
+  Widget _buildLayoutSide(PlayerLayoutRegion region) {
+    final isLeft = region == PlayerLayoutRegion.left;
+    return ViewSafeArea(
+      left: isLeft && !plPlayerController.removeSafeArea,
+      right: !isLeft && !plPlayerController.removeSafeArea,
+      child: Align(
+        alignment: isLeft ? Alignment.centerLeft : Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 34),
+          child: Obx(() {
+            final layout = plPlayerController.fullscreenLayout.value;
+            final locked = plPlayerController.controlsLock.value;
+            final items = layout
+                .items(region)
+                .where(
+                  (item) => layout.shows(item) || (item == .lock && locked),
+                );
+            return Offstage(
+              offstage: !plPlayerController.showControls.value,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 20,
+                children: [
+                  for (final item in items)
+                    item == .lock ? _buildLockBtn() : _buildScreenshotBtn(),
+                ],
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     maxWidth = widget.maxWidth;
     maxHeight = widget.maxHeight;
     final isFullScreen = this.isFullScreen;
+    // 锁定按钮显示在右侧：与截图按钮同组垂直居中
+    final lockBtnOnRight =
+        plPlayerController.showFsLockBtnRight &&
+        plPlayerController.showFsLockBtn;
+
     final primary = isFullScreen && colorScheme.isLight
         ? colorScheme.inversePrimary
         : colorScheme.primary;
@@ -2225,9 +2369,12 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             ),
           ),
 
-        if (isFullScreen || plPlayerController.isDesktopPip) ...[
-          // 锁
-          if (plPlayerController.showFsLockBtn)
+        if (plPlayerController.usesFullscreenLayout) ...[
+          _buildLayoutSide(PlayerLayoutRegion.left),
+          _buildLayoutSide(PlayerLayoutRegion.right),
+        ] else if (isFullScreen || plPlayerController.isDesktopPip) ...[
+          // 锁（左侧）
+          if (plPlayerController.showFsLockBtn && !lockBtnOnRight)
             ViewSafeArea(
               right: false,
               left: !plPlayerController.removeSafeArea,
@@ -2238,40 +2385,15 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   child: Obx(
                     () => Offstage(
                       offstage: !plPlayerController.showControls.value,
-                      child: DecoratedBox(
-                        decoration: const BoxDecoration(
-                          color: Color(0x45000000),
-                          borderRadius: BorderRadius.all(Radius.circular(8)),
-                        ),
-                        child: Obx(() {
-                          final controlsLock =
-                              plPlayerController.controlsLock.value;
-                          return ComBtn(
-                            tooltip: controlsLock ? '解锁' : '锁定',
-                            icon: controlsLock
-                                ? const Icon(
-                                    FontAwesomeIcons.lock,
-                                    size: 15,
-                                    color: Colors.white,
-                                  )
-                                : const Icon(
-                                    FontAwesomeIcons.lockOpen,
-                                    size: 15,
-                                    color: Colors.white,
-                                  ),
-                            onTap: () =>
-                                plPlayerController.onLockControl(!controlsLock),
-                          );
-                        }),
-                      ),
+                      child: _buildLockBtn(),
                     ),
                   ),
                 ),
               ),
             ),
 
-          // 截图
-          if (plPlayerController.showFsScreenshotBtn)
+          // 截图 / 锁定（右侧）
+          if (plPlayerController.showFsScreenshotBtn || lockBtnOnRight)
             ViewSafeArea(
               left: false,
               right: !plPlayerController.removeSafeArea,
@@ -2279,28 +2401,21 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 () => Align(
                   alignment: Alignment.centerRight,
                   child: FractionalTranslation(
-                    translation: const Offset(-1, -0.4),
+                    translation: Offset(-1, lockBtnOnRight ? 0 : -0.4),
                     child: Offstage(
                       offstage: !plPlayerController.showControls.value,
-                      child: DecoratedBox(
-                        decoration: const BoxDecoration(
-                          color: Color(0x45000000),
-                          borderRadius: BorderRadius.all(Radius.circular(8)),
-                        ),
-                        child: ComBtn(
-                          tooltip: '截图',
-                          icon: const Icon(
-                            Icons.photo_camera,
-                            size: 20,
-                            color: Colors.white,
-                          ),
-                          onLongPress:
-                              (Platform.isAndroid || kDebugMode) && !isLive
-                              ? screenshotWebp
-                              : null,
-                          onTap: plPlayerController.takeScreenshot,
-                        ),
-                      ),
+                      child: lockBtnOnRight
+                          ? Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (plPlayerController.showFsScreenshotBtn) ...[
+                                  _buildScreenshotBtn(),
+                                  const SizedBox(height: 20),
+                                ],
+                                _buildLockBtn(),
+                              ],
+                            )
+                          : _buildScreenshotBtn(),
                     ),
                   ),
                 ),
@@ -2501,6 +2616,10 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 key: _videoKey,
                 child: Obx(
                   () {
+                    final vc = plPlayerController.videoController;
+                    if (vc == null) {
+                      return const SizedBox.shrink();
+                    }
                     final videoFit = plPlayerController.videoFit.value;
                     // 几何镜像：改这里的 FittedBox / flip / Transform 结构要同步 DanmakuMaskGeometry
                     return Transform.flip(
@@ -2510,7 +2629,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                         fit: videoFit.boxFit,
                         alignment: widget.alignment,
                         child: SimpleVideo(
-                          controller: plPlayerController.videoController!,
+                          controller: vc,
                           fill: widget.fill,
                           aspectRatio: videoFit.aspectRatio,
                         ),

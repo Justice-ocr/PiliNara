@@ -47,8 +47,7 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:fixnum/fixnum.dart' show Int64;
-import 'package:flutter/foundation.dart' show kDebugMode;
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -209,7 +208,8 @@ class AudioController extends GetxController
       ..onSeek = onSeek
       ..onSkipToNext = playNext
       ..onSkipToPrevious = playPrev
-      ..isPlaying = () => player?.state.playing ?? false;
+      ..isPlaying = (() => player?.state.playing ?? false)
+      ..hasEpisodes = (() => playlist != null && playlist!.length > 1);
 
     animController = AnimationController(
       vsync: this,
@@ -250,6 +250,7 @@ class AudioController extends GetxController
 
   Future<void>? onSeek(Duration duration) {
     if (kDebugMode) debugPrint('AudioController: onSeek to $duration');
+    _videoDetailController?.syncPositionFromAudio(duration);
     _updatePlaybackState(position: duration);
     return player?.seek(duration);
   }
@@ -293,8 +294,11 @@ class AudioController extends GetxController
         final index = response.list.indexWhere((e) => e.item.oid == oid);
         if (index != -1) {
           this.index = index;
-          _updateCurrItem(response.list[index]);
           playlist = response.list;
+          _updateCurrItem(response.list[index]);
+          if (response.list.length > 1) {
+            _updatePlaybackState();
+          }
         }
       } else if (isLoadPrev) {
         _prev = response.reachStart ? null : response.paginationReply.prev;
@@ -435,6 +439,25 @@ class AudioController extends GetxController
           ? desktopVolume.value
           : (Pref.enableAppVolume ? 1.0 : Pref.playerVolume / 100),
     );
+    _bindPlayerStreams();
+  }
+
+  @visibleForTesting
+  void attachForTesting({
+    required Player testPlayer,
+    VideoDetailController? videoDetailController,
+  }) {
+    _hasInit = true;
+    player = testPlayer;
+    _videoDetailController = videoDetailController;
+    animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+    );
+    _bindPlayerStreams();
+  }
+
+  void _bindPlayerStreams() {
     final stream = player!.stream;
     _subscriptions = [
       stream.position.listen((position) {
@@ -445,7 +468,7 @@ class AudioController extends GetxController
             _updatePlaybackState(position: position);
           }
           this.position.value = seconds;
-          _videoDetailController?.playedTime = position;
+          _videoDetailController?.syncPositionFromAudio(position);
         }
       }),
       stream.duration.listen((duration) {
@@ -470,8 +493,11 @@ class AudioController extends GetxController
         }
       }),
       stream.completed.listen((completed) {
-        _videoDetailController?.playedTime = player!.state.duration;
         if (completed) {
+          final dur = player?.state.duration;
+          if (dur != null && dur > Duration.zero) {
+            _videoDetailController?.syncPositionFromAudio(dur);
+          }
           _playerStatus = .completed;
           _startStatusTimer();
           if (shutdownTimerService.isWaiting) {
@@ -481,13 +507,13 @@ class AudioController extends GetxController
               case PlayRepeat.pause:
                 break;
               case PlayRepeat.listOrder:
-                playNext(nextPart: true);
+                playNext();
                 break;
               case PlayRepeat.singleCycle:
                 onPlay();
                 break;
               case PlayRepeat.listCycle:
-                if (!playNext(nextPart: true)) {
+                if (!playNext()) {
                   if (index != null && index != 0 && playlist != null) {
                     playIndex(0);
                   } else {
@@ -735,23 +761,21 @@ class AudioController extends GetxController
     return false;
   }
 
-  bool playNext({bool nextPart = false}) {
-    if (nextPart) {
-      if (audioItem.value case DetailItem(:final parts)) {
-        if (parts.length > 1) {
-          final subId = this.subId.firstOrNull;
-          final nextIndex = parts.indexWhere((e) => e.subId == subId) + 1;
-          if (nextIndex != 0 && nextIndex < parts.length) {
-            final nextPart = parts[nextIndex];
-            oid = nextPart.oid;
-            this.subId = [nextPart.subId];
-            _queryPlayUrl().then((res) {
-              if (res) {
-                _videoDetailController = null;
-              }
-            });
-            return true;
-          }
+  bool playNext() {
+    if (audioItem.rawValue case DetailItem(:final parts)) {
+      if (parts.length > 1) {
+        final subId = this.subId.firstOrNull;
+        final nextIndex = parts.indexWhere((e) => e.subId == subId) + 1;
+        if (nextIndex != 0 && nextIndex < parts.length) {
+          final nextPart = parts[nextIndex];
+          oid = nextPart.oid;
+          this.subId = [nextPart.subId];
+          _queryPlayUrl().then((res) {
+            if (res) {
+              _videoDetailController = null;
+            }
+          });
+          return true;
         }
       }
     }
@@ -834,7 +858,8 @@ class AudioController extends GetxController
   int? get timeLength => player?.state.duration.inMilliseconds ?? 0;
 
   @override
-  Future<void>? seekTo(Duration duration) => onSeek(duration);
+  Future<void>? seekTo(Duration duration, {bool userInitiated = true}) =>
+      onSeek(duration);
 
   @override
   bool get autoPlay => true;
@@ -858,6 +883,7 @@ class AudioController extends GetxController
         ..onSkipToNext = null
         ..onSkipToPrevious = null
         ..isPlaying = null
+        ..hasEpisodes = null
         ..onVideoDetailDispose(heroTag)
         ..clearIfNeeded();
     }

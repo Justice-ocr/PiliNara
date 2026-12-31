@@ -13,7 +13,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 class WindowsNeoHot extends StatelessWidget {
-  const WindowsNeoHot({super.key, required this.controller});
+  const WindowsNeoHot({
+    super.key,
+    required this.controller,
+    required this.scheduleLoadMore,
+    required this.footer,
+    required this.filteredOut,
+    required this.onScroll,
+  });
+
+  final VoidCallback scheduleLoadMore;
+  final WidgetBuilder footer;
+  final WidgetBuilder filteredOut;
+  final bool Function(ScrollNotification) onScroll;
 
   final HotController controller;
 
@@ -22,26 +34,29 @@ class WindowsNeoHot extends StatelessWidget {
     final tokens = context.windowsNeo;
     return refreshIndicator(
       onRefresh: controller.onRefresh,
-      child: CustomScrollView(
-        controller: controller.scrollController,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverToBoxAdapter(child: _HotDestinations(onRank: _openRank)),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              tokens.pagePadding,
-              tokens.spaceMd,
-              tokens.pagePadding,
-              100,
-            ),
-            sliver: Obx(
-              () => WindowsNeoSliverContentTransition(
-                token: controller.loadingState.value,
-                sliver: _buildBody(context, controller.loadingState.value),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: onScroll,
+        child: CustomScrollView(
+          controller: controller.scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(child: _HotDestinations(onRank: _openRank)),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                tokens.pagePadding,
+                tokens.spaceMd,
+                tokens.pagePadding,
+                100,
+              ),
+              sliver: Obx(
+                () => WindowsNeoSliverContentTransition(
+                  token: controller.loadingState.value,
+                  sliver: _buildBody(context, controller.loadingState.value),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -56,6 +71,15 @@ class WindowsNeoHot extends StatelessWidget {
       }
     } catch (_) {}
     PageUtils.toDupNamed('/rank');
+  }
+
+  Widget _withFooter(BuildContext context, int count, Widget grid) {
+    if (controller.isEnd ||
+        (!controller.hitAutoLoadCap &&
+            !(controller.hasActiveFilter && count <= 5))) {
+      return grid;
+    }
+    return SliverMainAxisGroup(slivers: [grid, footer(context)]);
   }
 
   Widget _buildBody(
@@ -79,23 +103,31 @@ class WindowsNeoHot extends StatelessWidget {
       ),
       Success(:final response) =>
         response != null && response.isNotEmpty
-            ? SliverGrid.builder(
-                gridDelegate: delegate,
-                itemCount: response.length,
-                itemBuilder: (context, index) {
-                  if (index == response.length - 1) controller.onLoadMore();
-                  return WindowsNeoStaggeredReveal(
-                    order: index,
-                    enabled: index < 8,
-                    child: WindowsNeoHorizontalVideoTile(
-                      videoItem: response[index],
-                      onRemove: () => controller.loadingState
-                        ..value.data!.removeAt(index)
-                        ..refresh(),
-                    ),
-                  );
-                },
+            ? _withFooter(
+                context,
+                response.length,
+                SliverGrid.builder(
+                  gridDelegate: delegate,
+                  itemCount: response.length,
+                  itemBuilder: (context, index) {
+                    if (index == response.length - 1 &&
+                        !controller.hitAutoLoadCap) {
+                      scheduleLoadMore();
+                    }
+                    final item = response[index];
+                    return WindowsNeoStaggeredReveal(
+                      order: index,
+                      enabled: index < 8,
+                      child: WindowsNeoHorizontalVideoTile(
+                        videoItem: item,
+                        onRemove: () => controller.removeItem(item),
+                      ),
+                    );
+                  },
+                ),
               )
+            : controller.hasFilteredOut
+            ? filteredOut(context)
             : WindowsNeoSliverState(
                 icon: Icons.inbox_outlined,
                 title: '\u6682\u65f6\u6ca1\u6709\u70ed\u95e8\u5185\u5bb9',

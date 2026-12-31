@@ -54,7 +54,7 @@ class BottomControl extends StatelessWidget {
     controller
       ..onChangedSliderEnd()
       ..onChangedSlider(duration.inSeconds)
-      ..seekTo(Duration(seconds: duration.inSeconds), isSeek: false);
+      ..seekTo(Duration(seconds: duration.inSeconds));
   }
 
   void onHoverStart(ThumbDragDetails duration) {
@@ -151,7 +151,7 @@ class BottomControl extends StatelessWidget {
                           segments: videoDetailController.viewPointList,
                           onSeek: PlatformUtils.isDesktop
                               ? (position) =>
-                                  controller.seekTo(position, isSeek: false)
+                                  controller.seekTo(position)
                               : null,
                         ),
                       ),

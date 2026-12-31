@@ -219,6 +219,12 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
                           onChanged: updateDanmakuWeight,
                         ),
                       ),
+                      _buildDanmakuRuleSetting(
+                        theme,
+                        (value) => setState(() {
+                          DanmakuOptions.danmakuFilterEnabled = value;
+                        }),
+                      ),
                     ],
                     const Text('按类型屏蔽'),
                     SingleChildScrollView(
@@ -477,6 +483,79 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
       },
     )?.whenComplete(
       () => DanmakuOptions.save(plPlayerController.danmakuOpacity.value),
+    );
+  }
+
+  Widget _buildDanmakuRuleSetting(ThemeData theme, ValueChanged<bool> onChanged) {
+    final enabled = DanmakuOptions.danmakuFilterEnabled;
+    final count = plPlayerController.filters.count;
+    final subtitle = count == 0
+        ? '暂无规则 · 点击添加'
+        : '${enabled ? "已启用" : "已暂停"} · $count 条规则';
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: () => Get
+                ..back()
+                ..toNamed('/danmakuBlock', arguments: plPlayerController),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 72),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 10, 12, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('屏蔽规则管理'),
+                            Text(
+                              subtitle,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      ExcludeSemantics(
+                        child: Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 1,
+            height: 28,
+            child: ColoredBox(color: colors.outlineVariant),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Semantics(
+              label: '个人屏蔽规则',
+              child: Switch(
+                value: enabled,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                padding: EdgeInsets.zero,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

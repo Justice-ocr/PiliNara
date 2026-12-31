@@ -44,7 +44,7 @@ class HorizontalMemberPage extends StatefulWidget {
     this.controllerTag,
   });
 
-  final dynamic mid;
+  final int mid;
   final VideoDetailController videoDetailController;
   final UgcIntroController ugcIntroController;
   final VoidCallback? onClose;
@@ -75,13 +75,19 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
       tag: _controllerTag,
     );
     _bvid = widget.videoDetailController.bvid;
-    if (_controller.loadingState.value
-        case Success<List<SpaceArchiveItem>?> res) {
-      final index = res.response?.indexWhere((e) => e.bvid == _bvid) ?? -1;
-      if (index != -1) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _controller.scrollController.jumpTo(112.0 * index);
-        });
+    if (_controller.mid != widget.mid) {
+      _controller
+        ..mid = widget.mid
+        ..currAid = widget.videoDetailController.aid.toString()
+        ..onReload();
+    } else {
+      if (_controller.loadingState.value case Success(:final response?)) {
+        final index = response.indexWhere((e) => e.bvid == _bvid);
+        if (index > 0) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _controller.scrollController.jumpTo(112.0 * index),
+          );
+        }
       }
     }
   }

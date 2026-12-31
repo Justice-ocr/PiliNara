@@ -565,7 +565,7 @@ abstract final class WindowsNeoThemeRegistry {
               .withSaturation((hsl.saturation * 0.95).clamp(0.35, 0.95))
               .toColor()
         : hsl
-              .withLightness(hsl.lightness.clamp(0.24, 0.36))
+              .withLightness(hsl.lightness.clamp(0.24, 0.30))
               .withSaturation(
                 hsl.saturation > 0.12
                     ? hsl.saturation.clamp(0.45, 0.92)

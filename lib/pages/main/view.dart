@@ -13,7 +13,6 @@ import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
-import 'package:PiliPlus/utils/extension/context_ext.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/mobile_observer.dart';
@@ -246,7 +245,7 @@ class _MainAppState extends PopScopeState<MainApp>
 
   Widget _sideBar(ThemeData theme) {
     return _mainController.navigationBars.length > 1
-        ? context.isTablet && _mainController.optTabletNav
+        ? MediaQuery.isTabletOf(context) && _mainController.optTabletNav
               ? Column(
                   children: [
                     const SizedBox(height: 25),

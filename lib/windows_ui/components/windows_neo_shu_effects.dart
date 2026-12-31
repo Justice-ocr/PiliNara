@@ -360,15 +360,16 @@ void paintShuTerraceBackdrop(
   // Flowing Da Huang terraced rice-field contour lines in the lower-right field
   for (var i = 0; i < 5; i++) {
     final baseY = size.height * (0.64 + i * 0.068);
-    final path = Path()..moveTo(size.width * 0.42, baseY + 18);
-    path.cubicTo(
-      size.width * 0.58,
-      baseY - 16 - i * 4,
-      size.width * 0.78,
-      baseY + 22,
-      size.width + 12,
-      baseY - 10,
-    );
+    final path = Path()
+      ..moveTo(size.width * 0.42, baseY + 18)
+      ..cubicTo(
+        size.width * 0.58,
+        baseY - 16 - i * 4,
+        size.width * 0.78,
+        baseY + 22,
+        size.width + 12,
+        baseY - 10,
+      );
     canvas.drawPath(path, terracePaint);
   }
 

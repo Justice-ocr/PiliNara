@@ -127,6 +127,7 @@ void main() {
       ).readAsStringSync();
       const scopedRouteTags = [
         r"controllerTag: '$controllerScope:spaceSetting'",
+        r"controllerTag: '$controllerScope:fansMedal'",
         r"controllerTag: '$controllerScope:blackList'",
         r"controllerTag: '$controllerScope:aiSetting'",
         r"controllerTag: '$controllerScope:colorSetting'",
@@ -252,9 +253,7 @@ void main() {
         },
         createdAt: DateTime(2026, 8, 31),
         updatedAt: DateTime(2026, 8, 31),
-      );
-
-      item.replaceArguments({'bvid': 'BV1xx', 'cid': 7, 'progress': 1200});
+      )..replaceArguments({'bvid': 'BV1xx', 'cid': 7, 'progress': 1200});
 
       expect(item.arguments['title'], '已加载标题');
       expect(item.arguments['pinned'], isTrue);

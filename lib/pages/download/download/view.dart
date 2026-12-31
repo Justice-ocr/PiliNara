@@ -71,10 +71,10 @@ class _DownloadPageState extends State<DownloadPage>
   }
 
   @override
-  Future<void> onUpdate(
+  Future<bool> onUpdate(
     Future<bool> Function(BiliDownloadEntryInfo e) toElement,
   ) async {
-    if (checkUpdateCount(_controller.checkedCount)) return;
+    if (checkUpdateCount(_controller.checkedCount)) return false;
 
     bool dismiss = false;
     SmartDialog.showLoading(
@@ -117,6 +117,8 @@ class _DownloadPageState extends State<DownloadPage>
     }
 
     toastUpdateResult(dismiss, isSuccess);
+
+    return isSuccess;
   }
 
   Future<void> _createFolder() async {
@@ -516,21 +518,24 @@ class _DownloadPageState extends State<DownloadPage>
                             final seasonInfo = season.seasonInfo;
                             final pages = season.pages;
 
-                            // 多视频合集单独成卡，点进去才是合集内的视频列表
-                            if (seasonInfo != null && pages.length > 1) {
-                              return SeasonInfoItem(
-                                controller: _controller,
-                                downloadService: downloadService,
-                                season: season,
-                                seasonInfo: seasonInfo,
-                                selectable: season,
-                                enableMultiSelect: enableMultiSelect,
-                                progress: _progress,
-                                updateSeasonDm: updateSeasonDm,
-                                updateSeasonSeg: updateSeasonSeg,
-                                updateSeasonPlayInfo: updateSeasonPlayInfo,
-                              );
-                            }
+                                // 多视频合集单独成卡，点进去才是合集内的视频列表
+                                if (seasonInfo != null && pages.length > 1) {
+                                  return SeasonInfoItem(
+                                    controller: _controller,
+                                    downloadService: downloadService,
+                                    season: season,
+                                    seasonInfo: seasonInfo,
+                                    selectable: season,
+                                    enableMultiSelect: enableMultiSelect,
+                                    progress: _progress,
+                                    updateSeasonDm: updateSeasonDm,
+                                    updateSeasonSeg: updateSeasonSeg,
+                                    updateSeasonVolume: updateSeasonVolume,
+                                    updateSeasonPlayInfo: updateSeasonPlayInfo,
+                                    updateSeasonSeasonInfo:
+                                        updateSeasonSeasonInfo,
+                                  );
+                                }
 
                             final page = pages.first;
                             if (page.entries.length == 1) {
@@ -575,6 +580,8 @@ class _DownloadPageState extends State<DownloadPage>
                               updatePageDm: updatePageDm,
                               updatePageSeg: updatePageSeg,
                               updatePagePlayInfo: updatePagePlayInfo,
+                      updatePageVolume: updatePageVolume,
+                      updatePageSeasonInfo: updatePageSeasonInfo,
                             );
                           },
                           itemCount: _controller.seasons.length,

@@ -1,6 +1,6 @@
 import 'package:PiliPlus/windows_workspace/models/windows_workspace_tab.dart';
 import 'package:PiliPlus/windows_workspace/state/windows_workspace_tab_runtime.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class WindowsWorkspaceTabNavigator {
   WindowsWorkspaceTabNavigator(this._runtime);
