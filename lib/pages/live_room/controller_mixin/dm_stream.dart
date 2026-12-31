@@ -46,7 +46,6 @@ mixin _LiveDMStreamMixin
       return;
     }
     if (messages.isEmpty) {
-      prefetchDM();
       if (showSuperChat) {
         getSuperChatMsg();
       }
@@ -109,6 +108,9 @@ mixin _LiveDMStreamMixin
       servers: info.hostList
           .map((host) => 'wss://${host.host}:${host.wssPort}/sub')
           .toList(),
+      onAuthenticated: () {
+        if (identical(_msgStream, stream)) unawaited(_prefetchDM(stream));
+      },
       onClosed: () {
         if (!identical(_msgStream, stream)) return;
         _msgStream = null;
@@ -121,8 +123,50 @@ mixin _LiveDMStreamMixin
       ..init();
   }
 
+  final _historyIds = <String>{};
+
+  Future<void> _prefetchDM(LiveMessageStream stream) async {
+    final boundary = messages.length;
+    try {
+      final result = await fetchRecentDM();
+      if (!identical(_msgStream, stream) ||
+          isControllerClosed ||
+          roomId != stream.roomId ||
+          messages.length < boundary) {
+        return;
+      }
+      if (result case Success(:final response?)) {
+        final seen = {
+          for (final item in messages.skip(trimDmIndex).whereType<DanmakuMsg>())
+            item.extra.id.toString(),
+        };
+        final missing = <DanmakuMsg>[];
+        _historyIds.clear();
+        for (final item in response) {
+          final id = item.extra.id.toString();
+          if (isBlocked(item.text, item.extra.mid)) continue;
+          if (id.isNotEmpty && id != '0') {
+            if (!seen.add(id)) continue;
+            _historyIds.add(id);
+          } else if (boundary > 0) {
+            continue;
+          }
+          missing.add(item);
+        }
+        if (missing.isEmpty) return;
+        // Keep messages received during the HTTP request at the live edge.
+        messages.insertAll(boundary, missing);
+        if (autoScroll && !disableAutoScroll.value) scrollToBottom();
+      }
+    } catch (error, stackTrace) {
+      if (kDebugMode) Utils.reportError(error, stackTrace);
+    }
+  }
+
   void addDm(dynamic msg, [DanmakuContentItem<DanmakuExtra>? item]) {
     _trimDm();
+    final inHistory =
+        msg is DanmakuMsg && _historyIds.remove(msg.extra.id.toString());
 
     if (plPlayerController.showDanmaku) {
       if (item != null && plPlayerController.enableShowLiveDanmaku.value) {
@@ -130,6 +174,7 @@ mixin _LiveDMStreamMixin
           windowsAnchor?.forScreen(roomId, item) ?? item,
         );
       }
+      if (inHistory) return;
       if (autoScroll && !disableAutoScroll.value) {
         messages.add(msg);
         scrollToBottom();
@@ -137,7 +182,7 @@ mixin _LiveDMStreamMixin
       }
     }
 
-    messages.addOnly(msg);
+    if (!inHistory) messages.addOnly(msg);
   }
 
   @pragma('vm:notify-debugger-on-exception')
@@ -145,62 +190,23 @@ mixin _LiveDMStreamMixin
     try {
       // logger.i(' 原始弹幕消息 ======> ${jsonEncode(obj)}');
       switch (obj['cmd']) {
-        case 'DANMU_MSG':
-          final info = obj['info'];
-          final first = info[0];
-          final content = first[15];
-          final user = content['user'];
-          // final midHash = first[7];
-          final uid = user['uid'] as int;
-          final msg = info[1];
-          if (isBlocked(msg, uid)) {
+        case final String cmd
+            when cmd == 'DANMU_MSG' || cmd.startsWith('DANMU_MSG:'):
+          final dm = DanmakuMsg.fromLive(obj['info']);
+          if (dm == null || isBlocked(dm.message.text, dm.message.extra.mid)) {
             return;
           }
-          final Map<String, dynamic> extra = jsonDecode(content['extra']);
-          final name = user['base']['name'];
-          BaseEmote? uemote;
-          if (first[13] case Map<String, dynamic> map) {
-            uemote = BaseEmote.fromJson(map);
-          }
-          final checkInfo = info[9];
-          final liveExtra = LiveDanmaku(
-            id: extra['id_str'],
-            mid: uid,
-            dmType: extra['dm_type'],
-            ts: checkInfo['ts'],
-            ct: checkInfo['ct'],
-          );
-          Owner? reply;
-          final replyMid = extra['reply_mid'];
-          if (replyMid != null && replyMid != 0) {
-            reply = Owner(
-              mid: replyMid,
-              name: extra['reply_uname'],
-            );
-          }
+          final msg = dm.message;
           addDm(
-            DanmakuMsg(
-              name: name,
-              text: msg,
-              emots: (extra['emots'] as Map<String, dynamic>?)?.map(
-                (k, v) => MapEntry(k, BaseEmote.fromJson(v)),
-              ),
-              uemote: uemote,
-              extra: liveExtra,
-              reply: reply,
-              medalInfo: GlobalData().showMedal
-                  ? UinfoMedal.lightMedal(user['medal'])
-                  : null,
-            ),
+            msg,
             DanmakuContentItem(
-              msg,
+              msg.text,
               color: DanmakuOptions.blockColorful
                   ? Colors.white
-                  : DmUtils.decimalToColor(extra['color']),
-              type: DmUtils.getPosition(extra['mode']),
-              // extra['send_from_me'] is invalid
-              selfSend: isMainLogin && uid == mid,
-              extra: liveExtra,
+                  : DmUtils.decimalToColor(dm.color),
+              type: DmUtils.getPosition(dm.mode),
+              selfSend: isMainLogin && msg.extra.mid == mid,
+              extra: msg.extra,
             ),
           );
           break;

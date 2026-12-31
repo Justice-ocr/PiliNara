@@ -19,21 +19,8 @@ mixin _LiveDMMixin
     super.onInit();
   }
 
-  Future<void> prefetchDM() async {
-    final res = await LiveHttp.liveRoomDmPrefetch(roomId: roomId);
-    if (res case Success(:final response)) {
-      if (response != null && response.isNotEmpty) {
-        messages.addAll(
-          response.where((item) => !isBlocked(item.text, item.extra.mid)),
-        );
-        scrollToBottom();
-      }
-    } else {
-      if (kDebugMode) {
-        Utils.reportError(res.toString());
-      }
-    }
-  }
+  Future<LoadingState<List<DanmakuMsg>?>> fetchRecentDM() =>
+      LiveHttp.liveRoomDmPrefetch(roomId: roomId);
 
   void refreshMsgIfNeeded() {
     if (shouldRefresh) {

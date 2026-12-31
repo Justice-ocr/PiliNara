@@ -142,11 +142,18 @@ abstract final class LiveHttp {
     );
     if (res.data['code'] == 0) {
       try {
-        return Success(
-          (res.data['data']?['room'] as List?)
-              ?.map((e) => DanmakuMsg.fromPrefetch(e))
-              .toList(),
-        );
+        final room = res.data['data']?['room'] as List?;
+        if (room == null) return const Success(null);
+        final messages = <DanmakuMsg>[];
+        for (final item in room.whereType<Map<String, dynamic>>()) {
+          try {
+            messages.add(DanmakuMsg.fromPrefetch(item));
+          } catch (_) {
+            // One incomplete history entry must not discard its neighbours.
+            continue;
+          }
+        }
+        return Success(messages);
       } catch (e) {
         return Error(e.toString());
       }

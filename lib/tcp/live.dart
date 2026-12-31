@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:brotli/brotli.dart';
-import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/services/logger.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -153,9 +152,11 @@ class LiveMessageStream {
     required this.uid,
     required this.servers,
     this.onClosed,
+    this.onAuthenticated,
   });
 
   final void Function()? onClosed;
+  final void Function()? onAuthenticated;
 
   static final _zlib = ZLibDecoder();
 
@@ -225,31 +226,43 @@ class LiveMessageStream {
 
   @pragma('vm:notify-debugger-on-exception')
   void _processingData(Uint8List data) {
-    try {
-      final subHeader = PackageHeaderRes.fromBytesData(data);
-      if (subHeader == null) {
+    var offset = 0;
+    while (_active && offset < data.length) {
+      final frame = Uint8List.sublistView(data, offset);
+      final header = PackageHeaderRes.fromBytesData(frame);
+      if (header == null) {
         close();
         return;
       }
-      if (_eventListeners.isNotEmpty) {
-        final msgBody = jsonDecode(
-          utf8.decode(
-            Uint8List.sublistView(
-              data,
-              subHeader.headerSize,
-              subHeader.totalSize,
-            ),
-          ),
-        );
-        for (final f in _eventListeners) {
-          f(msgBody);
+      offset += header.totalSize;
+      if (header.operationCode == 3) continue;
+      final body = Uint8List.sublistView(
+        frame,
+        header.headerSize,
+        header.totalSize,
+      );
+      final dynamic message;
+      try {
+        message = jsonDecode(utf8.decode(body));
+      } on FormatException {
+        // A valid length still locates the next frame in this batch.
+        if (header.operationCode == 8) close();
+        continue;
+      }
+      if (header.operationCode == 8) {
+        if (message is! Map || message['code'] != 0) {
+          close();
+          return;
         }
+        if (_timer == null) {
+          _heartBeat();
+          onAuthenticated?.call();
+        }
+        continue;
       }
-      if (subHeader.totalSize < data.length) {
-        _processingData(Uint8List.sublistView(data, subHeader.totalSize));
+      for (final listener in _eventListeners) {
+        listener(message);
       }
-    } catch (_) {
-      close();
     }
   }
 
@@ -297,7 +310,7 @@ class LiveMessageStream {
       return;
     }
     var offset = 0;
-    while (offset < data.length) {
+    while (_active && offset < data.length) {
       final packetData = Uint8List.sublistView(data, offset);
       final header = PackageHeaderRes.fromBytesData(packetData);
       if (header == null) {
@@ -310,9 +323,6 @@ class LiveMessageStream {
         continue;
       }
       try {
-        if (header.operationCode == 8) {
-          _heartBeat();
-        }
         switch (header.protocolVer) {
           case 0 || 1:
             _processingData(packet);
