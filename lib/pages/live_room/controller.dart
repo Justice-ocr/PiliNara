@@ -55,6 +55,7 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
+import 'package:PiliPlus/windows_ui/features/live/windows_live_anchor.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:collection/collection.dart';
 import 'package:easy_debounce/easy_throttle.dart';
@@ -277,12 +278,18 @@ class LiveRoomController extends GetxController
           ? Pref.liveQuality
           : Pref.liveQualityCellular,
     );
+    final requestedRoomId = roomId;
     final res = await LiveHttp.liveRoomInfo(
-      roomId: roomId,
+      roomId: requestedRoomId,
       qn: currentQn.value!.code,
       onlyAudio: plPlayerController.onlyPlayAudio.value,
     );
     if (res case Success(:final response)) {
+      windowsAnchor?.updatePlay(
+        roomId: response.roomId ?? requestedRoomId,
+        shortId: response.shortId,
+        uid: response.uid,
+      );
       if (response.liveStatus != 1) {
         if (response.liveStatus == 0 || response.liveStatus == 2) {
           _initUnstartedRoom(response);
@@ -487,8 +494,13 @@ class LiveRoomController extends GetxController
   }
 
   Future<void> queryLiveInfoH5() async {
-    final res = await LiveHttp.liveRoomInfoH5(roomId: roomId);
+    final requestedRoomId = roomId;
+    final res = await LiveHttp.liveRoomInfoH5(roomId: requestedRoomId);
     if (res case Success(:final response)) {
+      windowsAnchor?.updateInfo(
+        requestedRoomId: requestedRoomId,
+        uid: response.roomInfo?.uid,
+      );
       roomInfoH5.value = response;
       WindowsVideoTabService.upsert(
         {

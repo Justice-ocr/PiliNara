@@ -7,6 +7,8 @@ mixin _LiveDMStreamMixin
         _LiveSCMixin,
         _LiveDMMixin,
         _LiveBlockMixin {
+  final windowsAnchor = Platform.isWindows ? WindowsLiveAnchor() : null;
+
   LiveMessageStream? _msgStream;
   LiveMessageStream? get msgStream => _msgStream;
 
@@ -124,7 +126,9 @@ mixin _LiveDMStreamMixin
 
     if (plPlayerController.showDanmaku) {
       if (item != null && plPlayerController.enableShowLiveDanmaku.value) {
-        danmakuController?.addDanmaku(item);
+        danmakuController?.addDanmaku(
+          windowsAnchor?.forScreen(roomId, item) ?? item,
+        );
       }
       if (autoScroll && !disableAutoScroll.value) {
         messages.add(msg);

@@ -13,6 +13,7 @@ import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/windows_ui/features/live/windows_live_anchor.dart';
 import 'package:PiliPlus/windows_ui/foundation/windows_neo_theme.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
@@ -55,6 +56,11 @@ class LiveRoomChatPanel extends StatelessWidget {
         Obx(
           () {
             final allMessages = liveRoomController.messages;
+            // Read inside Obx, before the lazy list builds its rows. Room
+            // metadata can arrive after the initial batch of messages.
+            final anchorUid = liveRoomController.windowsAnchor?.uidFor(
+              liveRoomController.roomId,
+            );
             liveRoomController.builtLength = allMessages.length;
             // Keep source indices stable: trimming uses the original message
             // offsets, including SC messages hidden by the Windows split pane.
@@ -115,6 +121,14 @@ class LiveRoomChatPanel extends StatelessWidget {
                             TextSpan(
                               children: [
                                 ?medal,
+                                if (WindowsLiveAnchor.matches(
+                                  anchorUid,
+                                  item.extra.mid,
+                                ))
+                                  const WidgetSpan(
+                                    alignment: PlaceholderAlignment.middle,
+                                    child: _AnchorBadge(),
+                                  ),
                                 TextSpan(
                                   text: '${item.name}: ',
                                   style: TextStyle(
@@ -430,5 +444,31 @@ class LiveRoomChatPanel extends StatelessWidget {
           ..scrollToBottom();
       }
     });
+  }
+}
+
+class _AnchorBadge extends StatelessWidget {
+  const _AnchorBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(right: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        '主播',
+        style: TextStyle(
+          height: 1.1,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: colors.onPrimaryContainer,
+        ),
+      ),
+    );
   }
 }

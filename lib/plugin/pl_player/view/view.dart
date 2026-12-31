@@ -69,6 +69,7 @@ import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/windows_ui/features/live/windows_live_anchor.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:collection/collection.dart';
 import 'package:easy_debounce/easy_throttle.dart';
@@ -2848,7 +2849,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       return const SizedBox.shrink();
     }
 
-    final seekOffset = _getValidOffset(item.content.text);
+    final actionText = item.content.actionText;
+    final seekOffset = _getValidOffset(actionText);
 
     final overlayWidth = _actionItemWidth * (seekOffset == null ? 3 : 4);
 
@@ -2978,7 +2980,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   CustomIcons.player_dm_tip_copy,
                   color: Colors.white,
                 ),
-                onTap: () => Utils.copyText(item.content.text),
+                onTap: () => Utils.copyText(actionText),
               ),
               _dmActionItem(
                 const Icon(
@@ -2991,7 +2993,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   roomId: (widget.bottomControl as live_bottom.BottomControl)
                       .liveRoomCtr
                       .roomId,
-                  msg: item.content.text,
+                  msg: actionText,
                   extra: extra,
                 ),
               ),
