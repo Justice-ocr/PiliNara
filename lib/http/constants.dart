@@ -15,6 +15,4 @@ abstract final class HttpString {
   static const String mallBaseUrl = 'https://mall.bilibili.com';
 
   static const String sponsorBlockBaseUrl = 'https://bsb.prts.cc';
-  static const String communityBlockBaseUrl =
-      'https://bili-community-segments-pilot-20261205.young-heart-7bbd.workers.dev/community';
 }

@@ -186,9 +186,7 @@ class _SponsorBlockServerDialogState extends State<SponsorBlockServerDialog> {
   }
 
   Widget _buildServerTile(BuildContext context, SponsorBlockServer server) {
-    final endpoint = SponsorBlockServerStore.communityEndpoint(server.url);
-    if (endpoint == null) return const SizedBox.shrink();
-    final selected = endpoint == _normalizedCurrent;
+    final selected = server.url == _normalizedCurrent;
     final colorScheme = ColorScheme.of(context);
     final textTheme = TextTheme.of(context);
     final metaColor = selected
@@ -218,16 +216,9 @@ class _SponsorBlockServerDialogState extends State<SponsorBlockServerDialog> {
           ),
         ],
       ),
-      trailing: _buildProbeTrailing(endpoint, selected),
-      onTap: () async {
-        await _probeNode(endpoint);
-        if (!context.mounted) return;
-        if (_probeStates[endpoint]?.value.result?.isOk != true) {
-          SmartDialog.showToast('无法确认此节点支持社区接口，请更换节点或手动输入');
-          return;
-        }
-        Navigator.pop(context, SponsorBlockServerSelected(endpoint));
-      },
+      trailing: _buildProbeTrailing(server.url, selected),
+      onTap: () =>
+          Navigator.pop(context, SponsorBlockServerSelected(server.url)),
     );
   }
 
@@ -237,7 +228,7 @@ class _SponsorBlockServerDialogState extends State<SponsorBlockServerDialog> {
     final textTheme = TextTheme.of(context);
     return AlertDialog(
       clipBehavior: Clip.hardEdge,
-      title: const Text('社区服务器（选择时检测兼容性）'),
+      title: const Text('服务器地址'),
       constraints: const BoxConstraints.tightFor(width: 340),
       contentPadding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
       content: FutureBuilder<List<SponsorBlockServer>>(
@@ -250,16 +241,10 @@ class _SponsorBlockServerDialogState extends State<SponsorBlockServerDialog> {
             );
           }
           final servers =
-              SponsorBlockServerStore.serversOrNull ??
-              snapshot.data ??
-              const [];
+              SponsorBlockServerStore.serversOrNull ?? snapshot.data ?? const [];
           final primaries = servers.where((s) => s.isPrimary).toList();
           final mirrors = servers.where((s) => !s.isPrimary).toList();
-          final isInList = servers.any(
-            (s) =>
-                SponsorBlockServerStore.communityEndpoint(s.url) ==
-                _normalizedCurrent,
-          );
+          final isInList = servers.any((s) => s.url == _normalizedCurrent);
           final updateTime = SponsorBlockServerStore.updateTime;
 
           return Column(
@@ -366,9 +351,13 @@ class _ServerInputDialogState extends State<_ServerInputDialog> {
   }
 
   void _onConfirm() {
-    final url = SponsorBlockServerStore.communityEndpoint(_controller.text);
+    final url = SponsorBlockServerStore.normalizeUrl(_controller.text);
     if (url == null) {
       setState(() => _errorText = '请输入有效的服务器地址');
+      return;
+    }
+    if (SponsorBlockServerStore.isLegacyDefaultServer(url)) {
+      setState(() => _errorText = '原 bsbsb.top 已停服，请使用其他地址');
       return;
     }
     Navigator.pop(context, SponsorBlockServerSelected(url));
@@ -383,8 +372,8 @@ class _ServerInputDialogState extends State<_ServerInputDialog> {
         keyboardType: TextInputType.url,
         autofocus: true,
         decoration: InputDecoration(
-          hintText: HttpString.communityBlockBaseUrl,
-          helperText: '仅支持 HTTPS 社区接口，自动补全 /community',
+          hintText: HttpString.sponsorBlockBaseUrl,
+          helperText: '支持 https:// 或自建 http:// 地址',
           errorText: _errorText,
         ),
         onChanged: (_) {

@@ -1,5 +1,3 @@
-import 'package:PiliPlus/utils/sponsor_block_server_store.dart';
-
 import 'dart:convert';
 import 'dart:io';
 
@@ -46,6 +44,7 @@ import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/sponsor_block_server_store.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/utils.dart';
@@ -54,7 +53,6 @@ import 'package:flex_seed_scheme/flex_seed_scheme.dart' show FlexSchemeVariant;
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
-import 'package:uuid/uuid.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 关键词过滤规则列表的匹配入口，语义等价于逐项独立匹配、命中任一。
@@ -653,29 +651,22 @@ abstract final class Pref {
     defaultValue: false,
   );
 
-  static String get _communityTokenKey =>
-      '${SettingBoxKey.blockCommunityToken}:${blockServer}';
-
-  static String get communityToken {
-    String? token = _setting.get(_communityTokenKey);
-    if (token == null ||
-        !RegExp(r'^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
-            .hasMatch(token)) {
-      token = const Uuid().v4();
-      _setting.put(_communityTokenKey, token);
-    }
-    return token;
-  }
-
-  static Future<void> resetCommunityToken() =>
-      _setting.put(_communityTokenKey, const Uuid().v4());
-
   static String get blockServer {
-    final saved = _setting.get(SettingBoxKey.blockServer);
-    return SponsorBlockServerStore.communityEndpoint(
-          saved is String ? saved : null,
-        ) ??
-        HttpString.communityBlockBaseUrl;
+    final raw = _setting.get(SettingBoxKey.blockServer);
+    if (raw is! String || raw.trim().isEmpty) {
+      return HttpString.sponsorBlockBaseUrl;
+    }
+    final normalized = SponsorBlockServerStore.normalizeUrl(raw);
+    if (normalized == null ||
+        SponsorBlockServerStore.isLegacyDefaultServer(normalized)) {
+      // 原 bsbsb.top 已停服，清理旧默认值使其跟随当前默认主站
+      _setting.delete(SettingBoxKey.blockServer);
+      return HttpString.sponsorBlockBaseUrl;
+    }
+    if (normalized != raw) {
+      _setting.put(SettingBoxKey.blockServer, normalized);
+    }
+    return normalized;
   }
 
   static bool get blockTrack =>

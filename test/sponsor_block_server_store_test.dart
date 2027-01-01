@@ -6,22 +6,6 @@ import 'package:PiliPlus/utils/sponsor_block_server_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('Neo scopes community endpoints to HTTPS and appends the path once', () {
-    const endpoint = SponsorBlockServerStore.communityEndpoint;
-    expect(endpoint('example.com/base/'), 'https://example.com/base/community');
-    expect(
-      endpoint('https://example.com/community/'),
-      'https://example.com/community',
-    );
-    expect(
-      endpoint(HttpString.communityBlockBaseUrl),
-      HttpString.communityBlockBaseUrl,
-    );
-    expect(endpoint('http://example.com'), isNull);
-    expect(endpoint('https://old.bsbsb.xyz'), isNull);
-    expect(endpoint('https://example.com/?q=1'), isNull);
-  });
-
   group('normalizeUrl', () {
     test('normalizes scheme, host, trailing slashes, and default ports', () {
       expect(
@@ -50,92 +34,86 @@ void main() {
       );
     });
 
-    test(
-      'enforces httpsOnly and blocks private/local hosts for remote list',
-      () {
-        expect(
-          SponsorBlockServerStore.normalizeUrl(
-            'https://bsb.prts.cc/',
-            httpsOnly: true,
-          ),
-          'https://bsb.prts.cc',
-        );
-        expect(
-          SponsorBlockServerStore.normalizeUrl(
-            'http://bsb.prts.cc',
-            httpsOnly: true,
-          ),
-          null,
-        );
-        expect(
-          SponsorBlockServerStore.normalizeUrl(
-            'bsb.prts.cc',
-            httpsOnly: true,
-          ),
-          null,
-        );
-        expect(
-          SponsorBlockServerStore.normalizeUrl(
-            'https://localhost',
-            httpsOnly: true,
-          ),
-          null,
-        );
-        expect(
-          SponsorBlockServerStore.normalizeUrl(
-            'https://127.0.0.1',
-            httpsOnly: true,
-          ),
-          null,
-        );
-        expect(
-          SponsorBlockServerStore.normalizeUrl(
-            'https://192.168.1.1',
-            httpsOnly: true,
-          ),
-          null,
-        );
-        expect(
-          SponsorBlockServerStore.normalizeUrl(
-            'https://10.0.0.1',
-            httpsOnly: true,
-          ),
-          null,
-        );
-        expect(
-          SponsorBlockServerStore.normalizeUrl(
-            'https://[::1]',
-            httpsOnly: true,
-          ),
-          null,
-        );
-      },
-    );
+    test('enforces httpsOnly and blocks private/local hosts for remote list', () {
+      expect(
+        SponsorBlockServerStore.normalizeUrl(
+          'https://bsb.prts.cc/',
+          httpsOnly: true,
+        ),
+        'https://bsb.prts.cc',
+      );
+      expect(
+        SponsorBlockServerStore.normalizeUrl(
+          'http://bsb.prts.cc',
+          httpsOnly: true,
+        ),
+        null,
+      );
+      expect(
+        SponsorBlockServerStore.normalizeUrl(
+          'bsb.prts.cc',
+          httpsOnly: true,
+        ),
+        null,
+      );
+      expect(
+        SponsorBlockServerStore.normalizeUrl(
+          'https://localhost',
+          httpsOnly: true,
+        ),
+        null,
+      );
+      expect(
+        SponsorBlockServerStore.normalizeUrl(
+          'https://127.0.0.1',
+          httpsOnly: true,
+        ),
+        null,
+      );
+      expect(
+        SponsorBlockServerStore.normalizeUrl(
+          'https://192.168.1.1',
+          httpsOnly: true,
+        ),
+        null,
+      );
+      expect(
+        SponsorBlockServerStore.normalizeUrl(
+          'https://10.0.0.1',
+          httpsOnly: true,
+        ),
+        null,
+      );
+      expect(
+        SponsorBlockServerStore.normalizeUrl(
+          'https://[::1]',
+          httpsOnly: true,
+        ),
+        null,
+      );
+    });
 
-    test(
-      'rejects malformed URLs, credentials, query, fragment, and whitespace',
-      () {
-        expect(SponsorBlockServerStore.normalizeUrl(''), null);
-        expect(SponsorBlockServerStore.normalizeUrl('   '), null);
-        expect(SponsorBlockServerStore.normalizeUrl('ftp://bsb.prts.cc'), null);
-        expect(
-          SponsorBlockServerStore.normalizeUrl('https://user:pass@bsb.prts.cc'),
-          null,
-        );
-        expect(
-          SponsorBlockServerStore.normalizeUrl('https://bsb.prts.cc?a=1'),
-          null,
-        );
-        expect(
-          SponsorBlockServerStore.normalizeUrl('https://bsb.prts.cc#hash'),
-          null,
-        );
-        expect(
-          SponsorBlockServerStore.normalizeUrl('https://bsb.prts.cc /api'),
-          null,
-        );
-      },
-    );
+    test('rejects malformed URLs, credentials, query, fragment, and whitespace', () {
+      expect(SponsorBlockServerStore.normalizeUrl(''), null);
+      expect(SponsorBlockServerStore.normalizeUrl('   '), null);
+      expect(SponsorBlockServerStore.normalizeUrl('ftp://bsb.prts.cc'), null);
+      expect(
+        SponsorBlockServerStore.normalizeUrl('https://user:pass@bsb.prts.cc'),
+        null,
+      );
+      expect(
+        SponsorBlockServerStore.normalizeUrl('https://bsb.prts.cc?a=1'),
+        null,
+      );
+      expect(
+        SponsorBlockServerStore.normalizeUrl('https://bsb.prts.cc#hash'),
+        null,
+      );
+      expect(
+        SponsorBlockServerStore.normalizeUrl('https://bsb.prts.cc /api'),
+        null,
+      );
+    });
   });
 
   group('isLegacyDefaultServer', () {
@@ -244,9 +222,7 @@ void main() {
       expect(servers, isNotNull);
       expect(servers!.isNotEmpty, true);
       expect(
-        servers.any(
-          (s) => s.url == HttpString.sponsorBlockBaseUrl && s.isPrimary,
-        ),
+        servers.any((s) => s.url == HttpString.sponsorBlockBaseUrl && s.isPrimary),
         true,
       );
       for (final server in servers) {

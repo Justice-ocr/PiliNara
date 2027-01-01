@@ -208,6 +208,11 @@ abstract final class SponsorBlockServerStore {
         uri.hasFragment) {
       return null;
     }
+    // 旧 Neo 内置节点只接受独立令牌，不能向它发送上游 userID。
+    if (uri.host.replaceFirst(RegExp(r'\.+$'), '') ==
+        'bili-community-segments-pilot-20261205.young-heart-7bbd.workers.dev') {
+      return null;
+    }
     if (httpsOnly && _isPrivateOrLocalHost(uri.host)) {
       return null;
     }
@@ -219,17 +224,6 @@ abstract final class SponsorBlockServerStore {
     final hostPart = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
     final portPart = hasExplicitPort ? ':${uri.port}' : '';
     return '$scheme://$hostPart$portPart$cleanedPath';
-  }
-
-  /// Neo uses a separate community API and a token scoped to its HTTPS URL.
-  static String? communityEndpoint(String? value) {
-    final url = normalizeUrl(value);
-    if (url == null || !url.startsWith('https://')) return null;
-    final host = Uri.parse(url).host;
-    for (final legacy in const ['bsbsb.top', 'bsbsb.xyz', 'bsbsb.cc']) {
-      if (host == legacy || host.endsWith('.$legacy')) return null;
-    }
-    return url.endsWith('/community') ? url : '$url/community';
   }
 
   static bool _isPrivateOrLocalHost(String host) {

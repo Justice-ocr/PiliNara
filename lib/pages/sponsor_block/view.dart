@@ -1,5 +1,4 @@
 import 'package:PiliPlus/common/widgets/flutter/popup_menu.dart';
-import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -8,8 +7,8 @@ import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
 import 'package:PiliPlus/pages/setting/slide_color_picker.dart';
-import 'package:PiliPlus/services/windows_video_tab_service.dart';
 import 'package:PiliPlus/pages/sponsor_block/widgets/server_select_dialog.dart';
+import 'package:PiliPlus/services/windows_video_tab_service.dart';
 import 'package:PiliPlus/utils/accounts/account_manager/account_mgr.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -17,12 +16,15 @@ import 'package:PiliPlus/utils/sponsor_block_server_store.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/windows_ui/foundation/windows_neo_theme.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SponsorBlockPage extends StatefulWidget {
   const SponsorBlockPage({super.key});
@@ -32,12 +34,12 @@ class SponsorBlockPage extends StatefulWidget {
 }
 
 class _SponsorBlockPageState extends State<SponsorBlockPage> {
-  final _url = 'https://github.com/yingluom/BilibiliSponsorBlock';
+  final _url = 'https://github.com/BilibiliSponsorBlock';
   final _textController = TextEditingController();
   double _blockLimit = Pref.blockLimit;
   final _blockSettings = Pref.blockSettings;
   final List<Color> _blockColor = Pref.blockColor;
-  String _userId = Pref.communityToken;
+  String _userId = Pref.blockUserID;
   bool _blockToast = Pref.blockToast;
   bool _blockSkipWhenSeekIntoSegment = Pref.blockSkipWhenSeekIntoSegment;
   String _blockServer = Pref.blockServer;
@@ -70,7 +72,11 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
   }
 
   Future<void> _getUserInfo() async {
-    _userInfo.value = await SponsorBlock.userInfo(userId: _userId);
+    _userInfo.value = await SponsorBlock.userInfo(const [
+      'viewCount',
+      'minutesSaved',
+      'segmentCount',
+    ], userId: _userId);
   }
 
   Widget _blockLimitItem(
@@ -143,27 +149,76 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
     ThemeData theme,
     TextStyle titleStyle,
     TextStyle subTitleStyle,
-  ) => ListTile(
-    dense: true,
-    title: Text('社区贡献身份', style: titleStyle),
-    subtitle: Text('本机匿名身份：$_userId', style: subTitleStyle),
-    trailing: IconButton(
-      tooltip: '重置社区身份',
-      icon: const Icon(Icons.refresh),
-      onPressed: () async {
-        final confirmed = await showConfirmDialog(
-          context: context,
-          title: const Text('重置社区贡献身份'),
-          content: const Text('重置后会创建新的匿名身份，旧身份的贡献统计无法迁移。确定继续？'),
-        );
-        if (!confirmed) return;
-        await Pref.resetCommunityToken();
-        _userId = Pref.communityToken;
-        _userInfo.value = LoadingState<UserInfo>.loading();
-        await _getUserInfo();
-        if (mounted) setState(() {});
-      },
-    ),
+  ) => Builder(
+    builder: (context) {
+      return ListTile(
+        dense: true,
+        title: Text('用户ID', style: titleStyle),
+        subtitle: Text(_userId, style: subTitleStyle),
+        onTap: () {
+          final key = GlobalKey<FormFieldState<String>>();
+          _textController.text = _userId;
+          showDialog(
+            context: context,
+            builder: (_) {
+              return AlertDialog(
+                title: Text('用户ID', style: titleStyle),
+                content: TextFormField(
+                  key: key,
+                  minLines: 1,
+                  maxLines: 4,
+                  autofocus: true,
+                  controller: _textController,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\d]+')),
+                  ],
+                  decoration: const InputDecoration(errorMaxLines: 2),
+                  validator: (value) {
+                    if ((value?.length ?? -1) < 30) {
+                      return '用户ID要求至少为30个字符长度的纯字符串';
+                    }
+                    return null;
+                  },
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () {
+                      Get.back();
+                      _userId = Digest(
+                        List.generate(16, (_) => Utils.random.nextInt(256)),
+                      ).toString();
+                      setting.put(SettingBoxKey.blockUserID, _userId);
+                      (context as Element).markNeedsBuild();
+                    },
+                    child: const Text('随机'),
+                  ),
+                  TextButton(
+                    onPressed: Get.back,
+                    child: Text(
+                      '取消',
+                      style: TextStyle(
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      if (key.currentState?.validate() == true) {
+                        Get.back();
+                        _userId = _textController.text;
+                        setting.put(SettingBoxKey.blockUserID, _userId);
+                        (context as Element).markNeedsBuild();
+                      }
+                    },
+                    child: const Text('确定'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    },
   );
 
   Widget _blockToastItem(TextStyle titleStyle) => Builder(
@@ -302,11 +357,7 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
     TextStyle subTitleStyle,
   ) => Builder(
     builder: (context) {
-      final serverInfo =
-          SponsorBlockServerStore.findByUrl(_blockServer) ??
-          SponsorBlockServerStore.findByUrl(
-            _blockServer.replaceFirst(RegExp(r'/community$'), ''),
-          );
+      final serverInfo = SponsorBlockServerStore.findByUrl(_blockServer);
       final subtitleText = serverInfo == null
           ? _blockServer
           : '${serverInfo.title}（${serverInfo.metaSummary}）\n$_blockServer';
@@ -323,14 +374,12 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
           }
           switch (result) {
             case SponsorBlockServerReset():
-              _blockServer = HttpString.communityBlockBaseUrl;
+              _blockServer = HttpString.sponsorBlockBaseUrl;
               await setting.delete(SettingBoxKey.blockServer);
             case SponsorBlockServerSelected(:final url):
               _blockServer = url;
               await setting.put(SettingBoxKey.blockServer, _blockServer);
           }
-          _blockServer = Pref.blockServer;
-          _userId = Pref.communityToken;
           AccountManager.blockServer = _blockServer;
           _serverStatus.value = null;
           _userInfo.value = LoadingState.loading();
